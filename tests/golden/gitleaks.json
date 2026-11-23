@@ -1,0 +1,22 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 11,
+  "EndLine": 11,
+  "StartColumn": 8,
+  "EndColumn": 50,
+  "Match": "API_KEY: \"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": ".github/workflows/hardcoded-key.yml",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 4.9375,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": ".github/workflows/hardcoded-key.yml:generic-api-key:11"
+ }
+]

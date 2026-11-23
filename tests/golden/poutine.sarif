@@ -1,0 +1,272 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/boostsecurityio/poutine",
+          "name": "poutine",
+          "organization": "boostsecurity",
+          "rules": [
+            {
+              "id": "untrusted_checkout_exec",
+              "name": "Arbitrary Code Execution from Untrusted Code Changes",
+              "shortDescription": {
+                "text": "Arbitrary Code Execution from Untrusted Code Changes"
+              },
+              "fullDescription": {
+                "text": "The workflow appears to checkout untrusted code from a fork\nand uses a command that is known to allow code execution."
+              },
+              "helpUri": "https://boostsecurityio.github.io/poutine/rules/untrusted_checkout_exec",
+              "help": {
+                "text": "https://boostsecurityio.github.io/poutine/rules/untrusted_checkout_exec",
+                "markdown": "## Description\n\nThe workflow appears to checkout untrusted code from a fork and uses a command that is known to allow code execution. \n\nUsing workflows with `pull_request_target` has the added benefit (as opposed to `pull_request`) of allowing access to secrets even in forked repositories. There can be good reasons to do so if you need to use API Keys to talk to some external services or want to interact with the GitHub API with `write` permissions. However, this comes at the cost of paying extra attention to the tools you use in your workflow.\n\nSo-called \"Living Off The Pipeline\" tools are common development tools (typically CLIs), commonly used in CI/CD pipelines that have lesser-known RCE-By-Design features (\"foot guns\") that can be abused to execute arbitrary code. These tools are often used to automate tasks such as compiling, testing, packaging, linting or scanning. The gotcha comes from the fact that many of those tools will consume unutrusted input from files on disk and when you checkout untrusted code from a fork, you are effectively allowing the attacker to control the input to those tools.\n\n## Remediation\n\n### GitHub Actions\n\n#### Recommended\n\n##### Using labels\n\nMake it mandatory to label the PR with a specific label before the workflow runs. This way, you can ensure that only PRs that are labeled with the specific label are allowed to run the workflow.\n\nAdding a label to a pull request can only be performed by users with write access to the repository. This means that the attacker would need to have write access to the repository to add the label to the pull request.\n\nIMPORTANT NOTE: The hypotethical `npm run lint` command used here, assumes that it will process files in the `untrusted` directory. If your actual tool is not designed to process files in a specific directory, you should consider using a different approach to prevent code execution.\n\nThe following example not only checks for the label, but is also coded defensively to run trusted linting scripts, despite needing access to secrets.\n\n```yaml\non:\n  pull_request_target:\n    branches: [main]\n    types: [labeled]\npermissions: {}\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    if: github.event.label.name == 'safe-to-run'\n    permissions:\n      contents: read\n      pull-requests: write\n    steps:\n    - name: Checkout trusted code from protected branch\n      uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1\n      with:\n        ref: main\n        persist-credentials: false\n        path: trusted\n    - name: Install trusted dependencies\n      working-directory: trusted\n      run: npm ci\n\n    - name: Checkout untrusted code\n      uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1\n      with:\n        repository: ${{ github.event.pull_request.head.repo.full_name }}\n        ref: ${{ github.event.pull_request.head.sha }}\n        persist-credentials: false\n        path: untrusted\n    - name: Run linting script on untrusted code\n      id: untrusted-code-lint\n      working-directory: trusted\n      env:\n        LINTING_TOOL_API_KEY: ${{ secrets.LINTING_TOOL_API_KEY }}\n      run: |\n        RAND_DELIMITER=\"$(openssl rand -hex 16)\" # 128-bit random delimiter token\n        echo \"tainted\u003c\u003c${RAND_DELIMITER}\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n        echo \"$(npm run lint --ignore-scripts $GITHUB_WORKSPACE/untrusted/)\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n        echo \"${RAND_DELIMITER}\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n    - name: Output linting results to Pull Request\n      uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1\n      env:\n        UNTRUSTED_CODE_TAINTED_LINT_RESULTS: ${{ steps.untrusted-code-lint.outputs.tainted }}\n      with:\n        script: |\n          const { UNTRUSTED_CODE_TAINTED_LINT_RESULTS } = process.env\n          github.rest.issues.createComment({\n              issue_number: context.issue.number,\n              owner: context.repo.owner,\n              repo: context.repo.repo,\n              body: `👋 Thanks for your contribution.\\nHere are the linting results:\\n${UNTRUSTED_CODE_TAINTED_LINT_RESULTS}`\n          })\n```\n\n##### Using environments\n\nYou should limit the number of simple Actions secrets and prefer the use environments to store secrets to restrict the execution of the workflow to specific environments. This way, you can ensure that only PRs that are targeting the specific environment are allowed to run the workflow. And you can configure the environment to be protected and require approval before the workflow runs.\n\nIMPORTANT NOTE: The hypotethical `npm run lint` command used here, assumes that it will process files in the `untrusted` directory. If your actual tool is not designed to process files in a specific directory, you should consider using a different approach to prevent code execution.\n\nThe following example is very similar to the previous, but uses environments and stores the `LINTING_TOOL_API_KEY` in the environment.\n\n```yaml\non:\n  pull_request_target:\n    branches: [main]\n    types: [opened, synchronize]\npermissions: {}\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    environment: untrusted-pull-request-from-forks\n    permissions:\n      contents: read\n      pull-requests: write\n    steps:\n    - name: Checkout trusted code from protected branch\n      uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1\n      with:\n        ref: main\n        persist-credentials: false\n        path: trusted\n    - name: Install trusted dependencies\n      working-directory: trusted\n      run: npm ci\n\n    - name: Checkout untrusted code\n      uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1\n      with:\n        repository: ${{ github.event.pull_request.head.repo.full_name }}\n        ref: ${{ github.event.pull_request.head.sha }}\n        persist-credentials: false\n        path: untrusted\n    - name: Run linting script on untrusted code\n      id: untrusted-code-lint\n      working-directory: trusted\n      env:\n        LINTING_TOOL_API_KEY: ${{ secrets.LINTING_TOOL_API_KEY }}\n      run: |\n        RAND_DELIMITER=\"$(openssl rand -hex 16)\" # 128-bit random delimiter token\n        echo \"tainted\u003c\u003c${RAND_DELIMITER}\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n        echo \"$(npm run lint --ignore-scripts $GITHUB_WORKSPACE/untrusted/)\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n        echo \"${RAND_DELIMITER}\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n    - name: Output linting results to Pull Request\n      uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1\n      env:\n        UNTRUSTED_CODE_TAINTED_LINT_RESULTS: ${{ steps.untrusted-code-lint.outputs.tainted }}\n      with:\n        script: |\n          const { UNTRUSTED_CODE_TAINTED_LINT_RESULTS } = process.env\n          github.rest.issues.createComment({\n              issue_number: context.issue.number,\n              owner: context.repo.owner,\n              repo: context.repo.repo,\n              body: `👋 Thanks for your contribution.\\nHere are the linting results:\\n${UNTRUSTED_CODE_TAINTED_LINT_RESULTS}`\n          })\n```\n\n#### Anti-Pattern\n\nThis example contains several things that could be improved to make the workflow more secure.\n\n```yaml\n# (1) Triggers on `pull_request_target`, no scoping to protected branch, no scoping to selected events\non: pull_request_target\n\n# (2) Using default permissions for automatic token\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    # (3) Runs unconditionnally (no label, no environment)\n    steps:\n    - name: Checkout untrusted code\n      uses: actions/checkout@v4 # (4) Missing pinning\n      with:\n        repository: ${{ github.event.pull_request.head.repo.full_name }}\n        ref: ${{ github.event.pull_request.head.sha }}\n        # (5) Persisting credentials is not necessary - Though this is not a panacea, credentials can still be dumped from memory\n        # (6) Checking untrusted code in default workspace path - In this scenario, it's good to explicitely define the path with untrusted code\n    - name: Install dependencies\n      run: npm install # (7) Should use `npm ci` instead, this will allow attack to install any package\n    - name: Run linting script\n      id: lint\n      env:\n        LINTING_TOOL_API_KEY: ${{ secrets.LINTING_TOOL_API_KEY }}\n      run: |\n        echo \"results\u003c\u003cEOF\" \u003e\u003e \"${GITHUB_OUTPUT}\" # (8) Untrusted output could output more that just `results` because EOF delimiter is known to the attacker\n        echo \"$(npm run lint)\" \u003e\u003e \"${GITHUB_OUTPUT}\" # (9) RCE-by-design (npm will consume untrusted `package.json` and execute arbitrary code)\n        echo \"EOF\" \u003e\u003e \"${GITHUB_OUTPUT}\"\n    - name: Output linting results to Pull Request\n      uses: actions/github-script@v7 # (10) Missing pinning\n      with:\n        script: |\n          github.rest.issues.createComment({\n              issue_number: context.issue.number,\n              owner: context.repo.owner,\n              repo: context.repo.repo,\n              body: `👋 Thanks for your contribution.\\nHere are the linting results:\\n${{ steps.lint.outputs.results }}` // (11) Second-order Injection\n          })\n```\n\n### Azure DevOps\n\n#### Caveat\nFalse positives are likely given that static analysis of solely the pipeline file is not enough to confirm exploitability\n\n#### Recommended\n##### Azure DevOps Settings\nOrganization Setting:\n![img.png](img.png)\n\nAvoid activating the following settings to prevent issues:\n![img_1.png](img_1.png)\n\n### Pipeline As Code Tekton\n\n#### Anti-Pattern\n\n```yaml\napiVersion: tekton.dev/v1beta1\nkind: PipelineRun\nmetadata:\n  name: linters\n  annotations:\n    pipelinesascode.tekton.dev/on-event: \"[push, pull_request]\"\n    pipelinesascode.tekton.dev/on-target-branch: \"[*]\"\n    pipelinesascode.tekton.dev/task: \"[git-clone]\"\nspec:\n  params:\n    - name: repo_url\n      value: \"{{repo_url}}\"\n    - name: revision\n      value: \"{{revision}}\"\n  pipelineSpec:\n    params:\n      - name: repo_url\n      - name: revision\n    tasks:\n      - name: fetchit\n        displayName: \"Fetch git repository\"\n        params:\n          - name: url\n            value: $(params.repo_url)\n          - name: revision\n            value: $(params.revision)\n        taskRef:\n          name: git-clone\n        workspaces:\n          - name: output\n            workspace: source\n      - name: npm\n        displayName: \"NPM Install\"\n        runAfter:\n          - fetchit\n        taskSpec:\n          workspaces:\n            - name: source\n          steps:\n            - name: npm-install\n              image: node:16\n              workingDir: $(workspaces.source.path)\n              script: |\n                npm install\n...\n\n```\n\n\n\n## See Also\n- [Keeping your GitHub Actions and workflows secure Part 1: Preventing pwn requests](https://securitylab.github.com/research/github-actions-preventing-pwn-requests/)\n- [Erosion of Trust: Unmasking Supply Chain Vulnerabilities in the Terraform Registry](https://boostsecurity.io/blog/erosion-of-trust-unmasking-supply-chain-vulnerabilities-in-the-terraform-registry)\n- [The tale of a Supply Chain near-miss incident](https://boostsecurity.io/blog/the-tale-of-a-supply-chain-near-miss-incident)\n- [Living Off The Pipeline](https://boostsecurityio.github.io/lotp/)\n- https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github?view=azure-devops\u0026tabs=yaml#important-security-considerations\n- https://learn.microsoft.com/en-us/azure/devops/pipelines/security/misc?view=azure-devops#dont-provide-secrets-to-fork-builds"
+              }
+            },
+            {
+              "id": "injection",
+              "name": "Injection with Arbitrary External Contributor Input",
+              "shortDescription": {
+                "text": "Injection with Arbitrary External Contributor Input"
+              },
+              "fullDescription": {
+                "text": "The pipeline contains an injection into bash or JavaScript with an expression\nthat can contain user input. Prefer placing the expression in an environment variable\ninstead of interpolating it directly into a script."
+              },
+              "helpUri": "https://boostsecurityio.github.io/poutine/rules/injection",
+              "help": {
+                "text": "https://boostsecurityio.github.io/poutine/rules/injection",
+                "markdown": "## Description\n\nThe pipeline contains an injection into bash or JavaScript with an expression that can contain user input. Prefer placing the expression in an environment variable instead of interpolating it directly into a script.\n\n## Remediation\n\n### GitHub Actions\n\n#### Recommended\n\n```yaml\non:\n  pull_request_target:\n    branches: [main]\n    types: [opened, synchronize]\n\npermissions: {}\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    permissions:\n      pull-requests: write\n    steps:\n      - name: Validate pull request title and body\n        uses: actions/github-script@v60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1\n        env:\n          PR_TITLE: ${{ github.event.pull_request.title }}\n        with:\n          script: |\n            const { PR_TITLE } = process.env\n            github.rest.issues.createComment({\n                issue_number: context.issue.number,\n                owner: context.repo.owner,\n                repo: context.repo.repo,\n                body: `Your title (${PR_TITLE}) must match our expected format (\"BUG: Fix this now!!!\").`\n            })\n```\n\n#### Anti-Pattern\n\n```yaml\n# (1) Triggers on `pull_request_target`, no scoping to protected branch, no scoping to selected events\non: pull_request_target\n\npermissions: write-all # (2) Unnecessary permissions\n\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Debug\n        run: |\n          # (3) Bash injection\n          echo \"Title: ${{ github.event.pull_request.title }}\"\n          echo \"Body: ${{ github.event.pull_request.body }}\"\n      - name: Validate pull request title and body\n        uses: actions/github-script@v7 # (4) Missing pinning\n        with:\n          script: |\n            // (5) JavaScript injection\n            github.rest.issues.createComment({\n                issue_number: context.issue.number,\n                owner: context.repo.owner,\n                repo: context.repo.repo,\n                body: \"Your title (${{ github.event.pull_request.title}}) must match the expected format.\"\n            })\n```\n\n## Remediation\n\n### Pipeline as Code Tekton\n\n#### Anti-Pattern\n```yaml\napiVersion: tekton.dev/v1beta1\nkind: PipelineRun\nmetadata:\n  name: linters\n  annotations:\n    pipelinesascode.tekton.dev/on-event: \"[push, pull_request]\"\n    pipelinesascode.tekton.dev/on-target-branch: \"[*]\"\n    pipelinesascode.tekton.dev/task: \"[git-clone]\"\nspec:\n  params:\n    - name: repo_url\n      value: \"{{repo_url}}\"\n    - name: revision\n      value: \"{{revision}}\"\n  pipelineSpec:\n    params:\n      - name: repo_url\n      - name: revision\n    tasks:\n      - name: fetchit\n        displayName: \"Fetch git repository\"\n        params:\n          - name: url\n            value: $(params.repo_url)\n          - name: revision\n            value: $(params.revision)\n        taskRef:\n          name: git-clone\n        workspaces:\n          - name: output\n            workspace: source\n      - name: validate\n        displayName: \"Injecting body in script\"\n        runAfter:\n          - fetchit\n        taskSpec:\n          workspaces:\n            - name: source\n          steps:\n            - name: execute\n              image: some.registry/some-image\n              script: |\n                validate_pr \"{{body.pull_request.body}}\"\n...\n```\n\n## See Also\n- [Understanding the risk of script injections](https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#understanding-the-risk-of-script-injections)\n- [Good practices for mitigating script injection attacks](https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#good-practices-for-mitigating-script-injection-attacks)"
+              }
+            },
+            {
+              "id": "pr_runs_on_self_hosted",
+              "name": "Pull Request Runs on Self-Hosted GitHub Actions Runner",
+              "shortDescription": {
+                "text": "Pull Request Runs on Self-Hosted GitHub Actions Runner"
+              },
+              "fullDescription": {
+                "text": "This job runs on a self-hosted GitHub Actions runner in a workflow\nthat is triggered by a pull request event."
+              },
+              "helpUri": "https://boostsecurityio.github.io/poutine/rules/pr_runs_on_self_hosted",
+              "help": {
+                "text": "https://boostsecurityio.github.io/poutine/rules/pr_runs_on_self_hosted",
+                "markdown": "## Description\n\nThis job runs on a self-hosted GitHub Actions runner in a workflow that is triggered by a `pull_request` event (or other Pull Request related events). Using self-hosted runners in **Public repositories**, especially when processing events for `pull_request` events is considered highly risky as it allows external threats to **run arbitrary code** on that self-hosted runner compute instance. \n\nWhile the [\"Maximum access for pull requests from public forked repositories\"](https://docs.github.com/en/actions/security-guides/automatic-token-authentication#permissions-for-the-github_token) is `read`, meaning that secrets (either repo-level or organization-level) are not exposed immediately accessible to the pull request workflow, the attacker can still directly run arbitrary code, without leveraging any vulnerability. Then, if they can perform privilege escalation (most runners allow `sudo`), they may exfiltrate sensitive information from the runner, especially if the runner does not properly reset its state between jobs.\n\nThis risk occurs **as soon as** your GitHub Organization sets the GitHub Actions Runners configuration to allow self-hosted runners to be used in public repositories. You don't even need to have a workflow that explicitly uses a self-hosted runner in a public repository, the mere fact that the configuration allows it is enough to allow the attacker to exploit it. \n\nAt the moment, `poutine` looks for evidence of workflows explicitely using self-hosted runners, but we plan on improving this detection to also include the configuration of the GitHub Organization.\n\n## Remediation\n\n### GitHub Actions\n\n#### Recommended\n\nSet GitHub Organization **Runners** configuration to **Disabled**.\n\nIf you decide to allow and use self-hosted runners in public repositories, make sure to follow the [hardening guidelines](https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners), knowing that is it critical to ensure that the runner is properly isolated from the rest of your infrastructure and state is cleared between jobs.\n\n#### Anti-Pattern\n\nHaving a GitHub Organization **Runners** configuration set to **All repositories** or to select some public repositories comes with the added responsbility of configuring your self-hosted runners pool in a way that is safe.\n\n## See Also\n- [Self-hosted runner security](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#self-hosted-runner-security)\n- [Hardening for self-hosted runners](https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#hardening-for-self-hosted-runners)\n- [Playing with fire - How we executed a critical supply chain attack on pytorch](https://johnstawinski.com/2024/01/11/playing-with-fire-how-we-executed-a-critical-supply-chain-attack-on-pytorch/)\n- [TensorFlow Supply Chain Compromise via Self-Hosted Runner Attack](https://www.praetorian.com/blog/tensorflow-supply-chain-compromise-via-self-hosted-runner-attack/)\n- [Gato - Github Attack TOOlkit](https://github.com/praetorian-inc/gato)"
+              }
+            },
+            {
+              "id": "github_action_from_unverified_creator_used",
+              "name": "Github Action from Unverified Creator used",
+              "shortDescription": {
+                "text": "Github Action from Unverified Creator used"
+              },
+              "fullDescription": {
+                "text": "Usage of the following GitHub Actions repositories was detected in workflows\nor composite actions, but their owner is not a verified creator."
+              },
+              "helpUri": "https://boostsecurityio.github.io/poutine/rules/github_action_from_unverified_creator_used",
+              "help": {
+                "text": "https://boostsecurityio.github.io/poutine/rules/github_action_from_unverified_creator_used",
+                "markdown": "## Description\n\nUsage of the following GitHub Actions repositories was detected in workflows\nor composite actions, but their owner is not a verified creator.\n\n## Remediation\n\nIn the workflow file, replace the action with a verified creator's action if possible. Verified creators can be found in the GitHub Marketplace.\n\nEven if the action is published by a Verified Creator, it should not imply that the action is secure or still maintained. A popular action (with many stars and/or downloads) neither implies that it is safe.\n\nRunning `poutine` against the org / repo where the action is published can help you in your own risk analysis.\n\n## See Also\n- [Actions published by Verified Creators on the GitHub Actions Marketplace](https://github.com/marketplace?query=sort%3Apopularity-desc\u0026type=actions\u0026verification=verified_creator)\n- [About badges in GitHub Marketplace](https://docs.github.com/en/actions/creating-actions/publishing-actions-in-github-marketplace#about-badges-in-github-marketplace)"
+              }
+            }
+          ],
+          "semanticVersion": "1.1.6",
+          "supportedTaxonomies": [
+            {
+              "name": "boost/sast",
+              "index": 0,
+              "guid": "0c8bf036-487d-590a-8c22-c41f287b1560"
+            }
+          ]
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": ".github/workflows/pr-target-checkout.yml"
+          },
+          "length": -1
+        },
+        {
+          "location": {
+            "uri": ".github/workflows/issue-body-injection.yml"
+          },
+          "length": -1
+        },
+        {
+          "location": {
+            "uri": ".github/workflows/title-injection.yml"
+          },
+          "length": -1
+        },
+        {
+          "location": {
+            "uri": ".github/workflows/self-hosted-pr.yml"
+          },
+          "length": -1
+        },
+        {
+          "location": {
+            "uri": ".github/workflows/unpinned.yml"
+          },
+          "length": -1
+        }
+      ],
+      "results": [
+        {
+          "properties": {
+            "boost/confidence": "high"
+          },
+          "ruleId": "untrusted_checkout_exec",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "The workflow appears to checkout untrusted code from a fork\nand uses a command that is known to allow code execution."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/pr-target-checkout.yml"
+                },
+                "region": {
+                  "startLine": 14,
+                  "endLine": 14
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "089a734dc6263e731ca33a371091c61ca17a4e56b92ce5a9054dce8394618cf5"
+          }
+        },
+        {
+          "properties": {
+            "boost/confidence": "medium"
+          },
+          "ruleId": "injection",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "The pipeline contains an injection into bash or JavaScript with an expression\nthat can contain user input. Prefer placing the expression in an environment variable\ninstead of interpolating it directly into a script."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/issue-body-injection.yml"
+                },
+                "region": {
+                  "startLine": 11,
+                  "endLine": 11
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "35a0cab46daca54b43084cb2ee2873048dfb43355d9216ea49e119df2b3e1949"
+          }
+        },
+        {
+          "properties": {
+            "boost/confidence": "medium"
+          },
+          "ruleId": "injection",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "The pipeline contains an injection into bash or JavaScript with an expression\nthat can contain user input. Prefer placing the expression in an environment variable\ninstead of interpolating it directly into a script."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/title-injection.yml"
+                },
+                "region": {
+                  "startLine": 11,
+                  "endLine": 11
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "4885780306515e86df6905f00b0446ca8b2172a596c9934ffbec3b42c942d138"
+          }
+        },
+        {
+          "properties": {
+            "boost/confidence": "medium"
+          },
+          "ruleId": "pr_runs_on_self_hosted",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "This job runs on a self-hosted GitHub Actions runner in a workflow\nthat is triggered by a pull request event."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/self-hosted-pr.yml"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 8
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "c32ad0d6c4f3ebda4eb88c8bf83b5ec0b7c9bb8dbe5128f0a855f6108dfcb77a"
+          }
+        },
+        {
+          "properties": {
+            "boost/confidence": "low"
+          },
+          "ruleId": "github_action_from_unverified_creator_used",
+          "ruleIndex": 3,
+          "level": "note",
+          "message": {
+            "text": "Usage of the following GitHub Actions repositories was detected in workflows\nor composite actions, but their owner is not a verified creator."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/unpinned.yml"
+                },
+                "region": {
+                  "startLine": 12,
+                  "endLine": 12
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "c461c6eeed15a8e9bc324ec2027d0d46b80b4e023a4856ec2126de349bbcfeba"
+          }
+        }
+      ],
+      "taxonomies": [
+        {
+          "name": "boost/sast",
+          "organization": "boostsecurity",
+          "rules": [],
+          "version": "1.0.0"
+        }
+      ],
+      "versionControlProvenance": [
+        {
+          "branch": "local",
+          "repositoryUri": "https://localrepo//local",
+          "revisionId": ""
+        }
+      ],
+      "properties": {
+        "purl": "pkg:localrepo/localrepo/local?repository_url=."
+      }
+    }
+  ]
+}

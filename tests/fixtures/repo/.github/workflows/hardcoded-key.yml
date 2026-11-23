@@ -1,0 +1,13 @@
+name: hardcoded-key
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      API_KEY: "a8F3kZ9qL2mX7vB1nC4tR6yW0pE5sH8j"
+    steps:
+      - run: echo "deploying"
