@@ -1,7 +1,7 @@
 [project]
 name = "ci-xray"
 version = "0.1.0"
-description = "Add your description here"
+description = "One security grade for any repo's GitHub Actions workflows"
 readme = "README.md"
 authors = [
     { name = "dhiraj", email = "d7765744@gmail.com" }
