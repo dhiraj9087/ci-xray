@@ -1,0 +1,35 @@
+import os
+import re
+import subprocess
+from pathlib import Path
+
+REPO_RE = re.compile(
+    r"^(?:https://github\.com/)?([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
+MAX_FILES = 200
+MAX_BYTES = 5_000_000
+GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}  # fail, don't prompt, on private/missing repos
+
+
+def parse_repo(value: str) -> tuple[str, str]:
+    m = REPO_RE.match(value.strip())
+    if not m:
+        raise ValueError("Use owner/repo or https://github.com/owner/repo")
+    return m.group(1), m.group(2)
+
+
+def _git(*args: str, timeout: int = 60) -> str:
+    return subprocess.run(["git", *args], check=True, capture_output=True,
+                          text=True, timeout=timeout, env=GIT_ENV).stdout.strip()
+
+
+def sparse_clone(owner: str, repo: str, dest: Path) -> str:
+    """Clone only .github/ at HEAD. Returns the commit SHA."""
+    url = f"https://github.com/{owner}/{repo}.git"  # built here, never taken from user input
+    _git("clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", url, str(dest))
+    _git("-C", str(dest), "sparse-checkout", "set", "--no-cone", "/.github/")
+    _git("-C", str(dest), "checkout", "--quiet")
+    gh = dest / ".github"
+    files = [p for p in gh.rglob("*") if p.is_file()] if gh.is_dir() else []
+    if len(files) > MAX_FILES or sum(p.stat().st_size for p in files) > MAX_BYTES:
+        raise ValueError(".github/ is too large to scan")
+    return _git("-C", str(dest), "rev-parse", "HEAD")
