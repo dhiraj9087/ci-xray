@@ -7,18 +7,18 @@
 - Scanner failures: none
 - Uncategorized findings: 0
 
-| Category | Findings |
-| --- | --- |
-| lint | 628 |
-| template-injection | 456 |
-| excessive-permissions | 202 |
-| untrusted-source | 129 |
-| credential-persistence | 32 |
-| unpinned-action | 29 |
-| cache-poisoning | 23 |
-| dangerous-trigger | 12 |
-| self-hosted-runner | 8 |
-| untrusted-checkout | 6 |
+| Category | All findings | Critical, high or medium |
+| --- | --- | --- |
+| lint | 628 | 1 |
+| template-injection | 456 | 17 |
+| excessive-permissions | 202 | 200 |
+| untrusted-source | 129 | 6 |
+| credential-persistence | 32 | 18 |
+| unpinned-action | 29 | 26 |
+| cache-poisoning | 23 | 23 |
+| dangerous-trigger | 12 | 12 |
+| self-hosted-runner | 8 | 8 |
+| untrusted-checkout | 6 | 6 |
 
 | Severity | Findings |
 | --- | --- |

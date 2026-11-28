@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "out")
-reports = [json.loads(p.read_text()) for p in sorted(out.glob("*.json"))]
+reports = [json.loads(p.read_text()) for p in sorted(out.glob("*.json")) if p.stat().st_size]
 times = [int(line.split()[1]) for line in (out / "times.txt").read_text().splitlines()
          if line.strip()] if (out / "times.txt").exists() else []
 
@@ -25,9 +25,11 @@ if times:
     print(f"- Scan time per repo: median {statistics.median(times)} s, max {max(times)} s")
 print(f"- Scanner failures: {dict(failed) or 'none'}")
 print(f"- Uncategorized findings: {by_category.get('uncategorized', 0)}")
-print("\n| Category | Findings |\n| --- | --- |")
+serious = Counter(f["category"] for f in findings
+                  if f["severity"] in ("critical", "high", "medium"))
+print("\n| Category | All findings | Critical, high or medium |\n| --- | --- | --- |")
 for cat, n in by_category.most_common():
-    print(f"| {cat} | {n} |")
+    print(f"| {cat} | {n} | {serious.get(cat, 0)} |")
 print("\n| Severity | Findings |\n| --- | --- |")
 for sev in ["critical", "high", "medium", "low", "info"]:
     if by_severity[sev]:
