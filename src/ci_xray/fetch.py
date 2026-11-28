@@ -5,8 +5,10 @@ from pathlib import Path
 
 REPO_RE = re.compile(
     r"^(?:https://github\.com/)?([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
-MAX_FILES = 200
-MAX_BYTES = 5_000_000
+# Big monorepos keep bundled JavaScript for their own actions in .github/actions/
+# (vercel/next.js: 97 files, 5.5 MB), so these limits stop abuse, not real repos.
+MAX_FILES = 1_000
+MAX_BYTES = 25_000_000
 GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}  # fail, don't prompt, on private/missing repos
 
 

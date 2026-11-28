@@ -61,6 +61,9 @@ def run_scanner(name: str, root: Path) -> ScannerResult:
             return ScannerResult(name, ok=False, error=f"timeout after {TIMEOUT_S}s")
         output = report.read_text() if name == "gitleaks" and report.exists() else proc.stdout
     ms = int((time.monotonic() - start) * 1000)
+    if name == "zizmor" and "no inputs collected" in proc.stderr:
+    # .github/ exists but has nothing zizmor can audit (kubernetes uses Prow, not Actions)
+        return ScannerResult(name, ok=True, output='{"runs": []}', duration_ms=ms)
     # Exit codes differ per tool (actionlint exits 1 when it finds problems),
     # so judge success by whether we got parseable output.
     if not output.strip().startswith(("{", "[")):
