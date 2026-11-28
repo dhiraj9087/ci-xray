@@ -1,0 +1,33 @@
+# Maps each scanner's rule id to one shared category and a plain-English title.
+# Key format: "scanner:rule_id". A "scanner:*" entry catches every rule from that scanner.
+
+# zizmor
+"zizmor:template-injection":    {category: template-injection, title: "Untrusted input expanded in a run step"}
+"zizmor:dangerous-triggers":    {category: dangerous-trigger, title: "Risky trigger such as pull_request_target"}
+"zizmor:unpinned-uses":         {category: unpinned-action, title: "Action not pinned to a commit SHA"}
+"zizmor:artipacked":            {category: credential-persistence, title: "Checkout leaves the token on disk"}
+"zizmor:excessive-permissions": {category: excessive-permissions, title: "Token has more permissions than needed"}
+"zizmor:cache-poisoning":       {category: cache-poisoning, title: "Release build restores a cache an attacker could poison"}
+"zizmor:self-hosted-runner":    {category: self-hosted-runner, title: "Untrusted code can run on a self-hosted runner"}
+
+# poutine
+"poutine:injection":                                  {category: template-injection, title: "Untrusted input expanded in a run step"}
+"poutine:untrusted_checkout_exec":                    {category: untrusted-checkout, title: "Runs code checked out from an untrusted PR"}
+"poutine:pr_runs_on_self_hosted":                     {category: self-hosted-runner, title: "Untrusted code can run on a self-hosted runner"}
+"poutine:default_permissions_on_risky_events":        {category: excessive-permissions, title: "Default token permissions on a risky trigger"}
+"poutine:job_all_secrets":                            {category: excessive-permissions, title: "Job exposes every repository secret"}
+"poutine:confused_deputy_auto_merge":                 {category: dangerous-trigger, title: "Auto-merge can be triggered by an untrusted actor"}
+"poutine:unpinnable_action":                          {category: unpinned-action, title: "Action cannot be pinned to a fixed version"}
+"poutine:github_action_from_unverified_creator_used": {category: untrusted-source, title: "Action from an unverified creator"}
+"poutine:unverified_script_exec":                     {category: untrusted-source, title: "Downloads and runs an unverified script"}
+"poutine:known_vulnerability_in_build_component":     {category: vulnerable-dependency, title: "Build component with a known vulnerability"}
+"poutine:known_vulnerability_in_build_platform":      {category: vulnerable-dependency, title: "Build platform with a known vulnerability"}
+"poutine:debug_enabled":                              {category: lint, title: "Runner debug logging enabled"}
+"poutine:if_always_true":                             {category: lint, title: "Condition always evaluates to true"}
+
+# actionlint
+"actionlint:untrusted-input": {category: template-injection, title: "Untrusted input expanded in a run step"}
+"actionlint:*":               {category: lint, title: "Workflow lint issue"}
+
+# gitleaks
+"gitleaks:*": {category: hardcoded-secret, title: "Secret hard-coded in a workflow file"}
