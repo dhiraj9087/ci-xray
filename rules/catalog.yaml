@@ -1,14 +1,49 @@
 # Maps each scanner's rule id to one shared category and a plain-English title.
 # Key format: "scanner:rule_id". A "scanner:*" entry catches every rule from that scanner.
 
-# zizmor
-"zizmor:template-injection":    {category: template-injection, title: "Untrusted input expanded in a run step"}
-"zizmor:dangerous-triggers":    {category: dangerous-trigger, title: "Risky trigger such as pull_request_target"}
-"zizmor:unpinned-uses":         {category: unpinned-action, title: "Action not pinned to a commit SHA"}
-"zizmor:artipacked":            {category: credential-persistence, title: "Checkout leaves the token on disk"}
-"zizmor:excessive-permissions": {category: excessive-permissions, title: "Token has more permissions than needed"}
-"zizmor:cache-poisoning":       {category: cache-poisoning, title: "Release build restores a cache an attacker could poison"}
-"zizmor:self-hosted-runner":    {category: self-hosted-runner, title: "Untrusted code can run on a self-hosted runner"}
+# zizmor (every audit listed at docs.zizmor.sh/audits, Nov 2026)
+"zizmor:template-injection":          {category: template-injection, title: "Untrusted input expanded in a run step"}
+"zizmor:github-env":                  {category: template-injection, title: "Untrusted data written to GITHUB_ENV or GITHUB_PATH"}
+"zizmor:insecure-commands":           {category: template-injection, title: "Deprecated insecure workflow commands enabled"}
+"zizmor:dangerous-triggers":          {category: dangerous-trigger, title: "Risky trigger such as pull_request_target"}
+"zizmor:bot-conditions":              {category: dangerous-trigger, title: "Bot check that an attacker can spoof"}
+"zizmor:unsound-contains":            {category: dangerous-trigger, title: "contains() check that can be bypassed"}
+"zizmor:dangerous-checkout":          {category: untrusted-checkout, title: "Checkout explicitly allows unsafe PR code"}
+"zizmor:artipacked":                  {category: credential-persistence, title: "Checkout leaves the token on disk"}
+"zizmor:unredacted-secrets":          {category: credential-persistence, title: "Secret may appear unredacted in logs"}
+"zizmor:use-trusted-publishing":      {category: credential-persistence, title: "Long-lived publish token where trusted publishing works"}
+"zizmor:hardcoded-container-credentials": {category: hardcoded-secret, title: "Registry credentials hard-coded in the workflow"}
+"zizmor:excessive-permissions":       {category: excessive-permissions, title: "Token has more permissions than needed"}
+"zizmor:undocumented-permissions":    {category: excessive-permissions, title: "Permissions granted without explanation"}
+"zizmor:overprovisioned-secrets":     {category: excessive-permissions, title: "Whole secrets context exposed to a step"}
+"zizmor:secrets-inherit":             {category: excessive-permissions, title: "Reusable workflow inherits every secret"}
+"zizmor:secrets-outside-env":         {category: excessive-permissions, title: "Secrets used outside a protected environment"}
+"zizmor:github-app":                  {category: excessive-permissions, title: "GitHub App token broader or longer-lived than needed"}
+"zizmor:unpinned-uses":               {category: unpinned-action, title: "Action not pinned to a commit SHA"}
+"zizmor:unpinned-images":             {category: unpinned-action, title: "Container image not pinned to a digest"}
+"zizmor:unpinned-tools":              {category: unpinned-action, title: "Tool installed without a pinned version"}
+"zizmor:ref-confusion":               {category: unpinned-action, title: "Action ref could point to a branch or a tag"}
+"zizmor:ref-version-mismatch":        {category: unpinned-action, title: "Pinned SHA doesn't match its version comment"}
+"zizmor:stale-action-refs":           {category: unpinned-action, title: "Pinned SHA doesn't point to a release tag"}
+"zizmor:impostor-commit":             {category: untrusted-source, title: "Pinned commit comes from a fork, not the real repo"}
+"zizmor:typosquat-uses":              {category: untrusted-source, title: "Action name looks like a typosquat"}
+"zizmor:archived-uses":               {category: untrusted-source, title: "Action from an archived repository"}
+"zizmor:forbidden-uses":              {category: untrusted-source, title: "Action on the configured deny list"}
+"zizmor:adhoc-packages":              {category: untrusted-source, title: "Packages installed outside a lock file"}
+"zizmor:insecure-url-scheme":         {category: untrusted-source, title: "Dependency fetched over an insecure URL"}
+"zizmor:dependabot-execution":        {category: untrusted-source, title: "Dependabot allowed to run external code"}
+"zizmor:dependabot-cooldown":         {category: untrusted-source, title: "Dependabot takes brand-new releases with no cooldown"}
+"zizmor:known-vulnerable-actions":    {category: vulnerable-dependency, title: "Action with a known security advisory"}
+"zizmor:cache-poisoning":             {category: cache-poisoning, title: "Release build restores a cache an attacker could poison"}
+"zizmor:self-hosted-runner":          {category: self-hosted-runner, title: "Untrusted code can run on a self-hosted runner"}
+"zizmor:unsound-condition":           {category: lint, title: "Condition that always evaluates the same way"}
+"zizmor:unsound-ternary":             {category: lint, title: "Ternary expression that can't work as written"}
+"zizmor:obfuscation":                 {category: lint, title: "Obfuscated reference that hides it from review"}
+"zizmor:self-repository":             {category: lint, title: "Local action reference uses the older syntax"}
+"zizmor:misfeature":                  {category: lint, title: "Discouraged feature or non-standard shell"}
+"zizmor:superfluous-actions":         {category: lint, title: "Action duplicates something the runner already has"}
+"zizmor:anonymous-definition":        {category: lint, title: "Workflow or job has no name"}
+"zizmor:concurrency-limits":          {category: lint, title: "No concurrency limit on the workflow"}
 
 # poutine
 "poutine:injection":                                  {category: template-injection, title: "Untrusted input expanded in a run step"}
