@@ -12,6 +12,7 @@ from ci_xray.runner import run_scanner
 from ci_xray.scanners.actionlint import parse_actionlint
 from ci_xray.scanners.gitleaks import parse_gitleaks
 from ci_xray.scanners.sarif import parse_sarif
+from ci_xray.score import RULESET_VERSION, score
 
 app = typer.Typer(no_args_is_help=True)
 DEFAULT_CATALOG = Path(__file__).resolve().parents[2] / "rules" / "catalog.yaml"
@@ -54,9 +55,13 @@ def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
         if f.category == "uncategorized":
             src = f.sources[0]
             typer.echo(f"warning: add {src.scanner}:{src.rule_id} to the catalog", err=True)
+    points, grade = score(findings)
     report = {
         "target": target,
         "commit_sha": sha,
+        "ruleset_version": RULESET_VERSION,
+        "score": points,
+        "grade": grade,
         "scanners": {r.scanner: {"ok": r.ok, "ms": r.duration_ms, "error": r.error}
                      for r in results},
         "findings": [f.model_dump(mode="json", exclude={"sources"}) | {"scanners": f.scanners}
