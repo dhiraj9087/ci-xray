@@ -1,11 +1,15 @@
 import json
+import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import typer
+from redis import Redis
+from sqlalchemy import create_engine, text
 
+from ci_xray.config import settings
 from ci_xray.fetch import parse_repo, sparse_clone
 from ci_xray.merge import load_catalog, merge
 from ci_xray.runner import run_scanner
@@ -69,6 +73,28 @@ def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
     }
     typer.echo(json.dumps(report, indent=2))
 
+@app.command()
+def check() -> None:
+    """Check that Postgres, Redis and the four scanners are reachable."""
+    ok = True
+    try:
+        with create_engine(settings.database_url).connect() as conn:
+            version: str = conn.execute(text("select version()")).scalar_one()
+        typer.echo(f"postgres    ok    {version.split(' on ')[0]}")
+    except Exception as e:
+        ok = False
+        typer.echo(f"postgres    FAIL  {type(e).__name__}: {str(e).splitlines()[0]}")
+    try:
+        Redis.from_url(settings.redis_url, socket_timeout=3).ping()
+        typer.echo("redis       ok")
+    except Exception as e:
+        ok = False
+        typer.echo(f"redis       FAIL  {type(e).__name__}: {e}")
+    for name in PARSERS:
+        found = shutil.which(name)
+        ok = ok and found is not None
+        typer.echo(f"{name:11} {'ok    ' + found if found else 'FAIL  not on PATH'}")
+    raise typer.Exit(0 if ok else 1)
 
 if __name__ == "__main__":
     app()
