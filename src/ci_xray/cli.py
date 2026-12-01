@@ -1,32 +1,29 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+import uuid
 from pathlib import Path
 
 import typer
 from redis import Redis
+from rq import SimpleWorker, Worker
 from sqlalchemy import create_engine, text
 
 from ci_xray.config import settings
+from ci_xray.db import Scan, SessionLocal
 from ci_xray.fetch import parse_repo, sparse_clone
-from ci_xray.merge import load_catalog, merge
-from ci_xray.runner import run_scanner
-from ci_xray.scanners.actionlint import parse_actionlint
-from ci_xray.scanners.gitleaks import parse_gitleaks
-from ci_xray.scanners.sarif import parse_sarif
+from ci_xray.jobs import request_scan, scan_queue
+from ci_xray.pipeline import DEFAULT_CATALOG, PARSERS, scan_folder
 from ci_xray.score import RULESET_VERSION, score
 
 app = typer.Typer(no_args_is_help=True)
-DEFAULT_CATALOG = Path(__file__).resolve().parents[2] / "rules" / "catalog.yaml"
 
-PARSERS = {
-    "zizmor": lambda out: parse_sarif(out, "zizmor"),
-    "poutine": lambda out: parse_sarif(out, "poutine"),
-    "actionlint": parse_actionlint,
-    "gitleaks": parse_gitleaks,
-}
+
+def _fail(message: str, cause: Exception) -> typer.Exit:
+    typer.echo(f"error: {message}", err=True)
+    return typer.Exit(1)
 
 
 @app.callback()
@@ -36,7 +33,7 @@ def main() -> None:
 
 @app.command()
 def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
-    """Scan a local folder or a public GitHub repo (owner/repo)."""
+    """Scan a local folder or a public GitHub repo (owner/repo), right now."""
     with tempfile.TemporaryDirectory() as tmp:
         sha = None
         root = Path(target)
@@ -45,16 +42,10 @@ def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
             try:
                 sha = sparse_clone(*parse_repo(target), root)
             except ValueError as e:
-                typer.echo(f"error: {e}", err=True)
-                raise typer.Exit(1) from e
+                raise _fail(str(e), e) from e
             except subprocess.CalledProcessError as e:
-                typer.echo(f"error: could not clone {target} (private, missing or renamed?)",
-                           err=True)
-                raise typer.Exit(1) from e
-        with ThreadPoolExecutor(max_workers=len(PARSERS)) as pool:
-            results = list(pool.map(lambda name: run_scanner(name, root), PARSERS))
-    raw = [f for r in results if r.ok for f in PARSERS[r.scanner](r.output)]
-    findings = merge(raw, load_catalog(str(catalog)))
+                raise _fail(f"could not clone {target} (private, missing or renamed?)", e) from e
+        results, findings = scan_folder(root, catalog)
     for f in findings:
         if f.category == "uncategorized":
             src = f.sources[0]
@@ -72,6 +63,50 @@ def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
                      for f in findings],
     }
     typer.echo(json.dumps(report, indent=2))
+
+
+@app.command()
+def enqueue(repo: str, force: bool = False) -> None:
+    """Queue a scan of a public GitHub repo for the worker."""
+    try:
+        scan_id, queued = request_scan(*parse_repo(repo), force=force)
+    except ValueError as e:
+        raise _fail(str(e), e) from e
+    except subprocess.CalledProcessError as e:
+        raise _fail(f"could not reach {repo} (private, missing or renamed?)", e) from e
+    typer.echo(f"{scan_id}  {'queued' if queued else 'already scanned or in progress'}")
+
+
+@app.command()
+def worker(burst: bool = typer.Option(False, help="Exit when the queue is empty.")) -> None:
+    """Run scan jobs from the queue."""
+    queue = scan_queue()
+    # macOS can crash forked workers (Objective-C fork safety), so run jobs in-process there.
+    worker_class = SimpleWorker if sys.platform == "darwin" else Worker
+    worker_class([queue], connection=queue.connection).work(burst=burst)
+
+
+@app.command()
+def show(scan_id: uuid.UUID) -> None:
+    """Print a stored scan: status, grade and findings per category."""
+    with SessionLocal() as s:
+        found = s.get(Scan, scan_id)
+        if found is None:
+            raise _fail(f"no scan {scan_id}", LookupError())
+        counts: dict[str, int] = {}
+        for f in found.findings:
+            counts[f.category] = counts.get(f.category, 0) + 1
+        typer.echo(json.dumps({
+            "repo": f"{found.repository.owner}/{found.repository.name}",
+            "commit_sha": found.commit_sha,
+            "status": found.status.value,
+            "score": found.score,
+            "grade": found.grade,
+            "error": found.error,
+            "scanners": {r.scanner: r.ok for r in found.scanner_runs},
+            "findings_by_category": counts,
+        }, indent=2))
+
 
 @app.command()
 def check() -> None:
@@ -95,6 +130,7 @@ def check() -> None:
         ok = ok and found is not None
         typer.echo(f"{name:11} {'ok    ' + found if found else 'FAIL  not on PATH'}")
     raise typer.Exit(0 if ok else 1)
+
 
 if __name__ == "__main__":
     app()

@@ -1,26 +1,10 @@
-from collections.abc import Iterator
-
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ci_xray.db import FindingRow, FindingSource, Repository, Scan, ScanStatus, engine
+from ci_xray.db import FindingRow, FindingSource, Repository, Scan, ScanStatus
 from ci_xray.models import Severity
-
-
-@pytest.fixture
-def session() -> Iterator[Session]:
-    """A session inside a transaction that is always rolled back, so tests leave no rows."""
-    try:
-        conn = engine.connect()
-    except OperationalError:
-        pytest.skip("Postgres not running (docker compose up -d)")
-    tx = conn.begin()
-    with Session(bind=conn, join_transaction_mode="create_savepoint") as s:
-        yield s
-    tx.rollback()
-    conn.close()
 
 
 def make_scan(s: Session, sha: str = "a" * 40) -> Scan:

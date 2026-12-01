@@ -24,12 +24,26 @@ def _git(*args: str, timeout: int = 60) -> str:
                           text=True, timeout=timeout, env=GIT_ENV).stdout.strip()
 
 
-def sparse_clone(owner: str, repo: str, dest: Path) -> str:
-    """Clone only .github/ at HEAD. Returns the commit SHA."""
+def head_sha(owner: str, repo: str) -> str:
+    """The commit the default branch points to, without downloading anything."""
+    out = _git("ls-remote", f"https://github.com/{owner}/{repo}.git", "HEAD", timeout=30)
+    if not out:
+        raise ValueError("repository has no commits")
+    return out.split()[0]
+
+
+def sparse_clone(owner: str, repo: str, dest: Path, ref: str = "HEAD") -> str:
+    """Fetch only .github/ at one commit (default: HEAD). Returns the commit SHA.
+
+    A queued scan passes the exact SHA it was created for, so the worker scans that
+    commit even if someone pushes in between.
+    """
     url = f"https://github.com/{owner}/{repo}.git"  # built here, never taken from user input
-    _git("clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", url, str(dest))
+    _git("init", "--quiet", str(dest))
+    _git("-C", str(dest), "remote", "add", "origin", url)
     _git("-C", str(dest), "sparse-checkout", "set", "--no-cone", "/.github/")
-    _git("-C", str(dest), "checkout", "--quiet")
+    _git("-C", str(dest), "fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", ref)
+    _git("-C", str(dest), "checkout", "--quiet", "FETCH_HEAD")
     gh = dest / ".github"
     files = [p for p in gh.rglob("*") if p.is_file()] if gh.is_dir() else []
     if len(files) > MAX_FILES or sum(p.stat().st_size for p in files) > MAX_BYTES:
