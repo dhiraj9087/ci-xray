@@ -1,4 +1,5 @@
 # CI X-ray
+[![ci](https://github.com/dhiraj9087/ci-xray/actions/workflows/ci.yml/badge.svg)](https://github.com/dhiraj9087/ci-xray/actions/workflows/ci.yml)
 
 One security grade for any public repo's GitHub Actions workflows.
 
