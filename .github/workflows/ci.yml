@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token for every job unless a job asks for more. This workflow never needs more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: lint, types and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Pinned by digest, like the actions below. Get it with:
+        #   docker inspect --format '{{index .RepoDigests 0}}' postgres:16-alpine
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: xray
+          POSTGRES_PASSWORD: xray   # throwaway database inside the CI job
+          POSTGRES_DB: xray
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U xray -d xray"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      XRAY_DATABASE_URL: postgresql+psycopg://xray:xray@localhost:5432/xray
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --frozen
+      - run: uv run ruff check src tests
+      - run: uv run mypy src tests
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -q

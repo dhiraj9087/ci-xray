@@ -1,0 +1,16 @@
+# Keeps the pinned action SHAs and Python dependencies up to date. The cooldown waits
+# a week before taking a brand-new release, so a compromised release has time to be caught.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
