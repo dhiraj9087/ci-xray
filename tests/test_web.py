@@ -77,8 +77,30 @@ def test_report_groups_worst_first_and_folds_lint(client: TestClient,
 
 
 def test_finding_text_is_escaped(client: TestClient, session: Session) -> None:
-    scan = stored(session, ScanStatus.done,
-                  [row("excessive-permissions", Severity.high, 1, "<script>alert(1)</script>")])
+    # Two normal findings make the malicious title the odd one out, so it is displayed.
+    scan = stored(session, ScanStatus.done, [
+        row("excessive-permissions", Severity.high, 1, "normal"),
+        row("excessive-permissions", Severity.high, 5, "normal"),
+        row("excessive-permissions", Severity.high, 9, "<script>alert(1)</script>"),
+    ])
     html = client.get(f"/r/{scan.id}").text
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;" in html
+
+
+def test_long_cards_fold_after_twenty_rows(client: TestClient, session: Session) -> None:
+    scan = stored(session, ScanStatus.done,
+                  [row("template-injection", Severity.high, n) for n in range(1, 26)])
+    html = client.get(f"/r/{scan.id}").text
+    assert "Show 5 more" in html
+
+
+def test_title_shown_only_when_it_differs(client: TestClient, session: Session) -> None:
+    scan = stored(session, ScanStatus.done, [
+        row("excessive-permissions", Severity.high, 1, "Token has more permissions"),
+        row("excessive-permissions", Severity.high, 9, "Token has more permissions"),
+        row("excessive-permissions", Severity.high, 20, "Job exposes every repository secret"),
+    ])
+    html = client.get(f"/r/{scan.id}").text
+    assert html.count('class="note"') == 1
+    assert "Job exposes every repository secret" in html

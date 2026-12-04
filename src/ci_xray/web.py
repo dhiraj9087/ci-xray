@@ -1,6 +1,7 @@
 """Server-rendered pages: submit a repo, watch the scan, read the report."""
 import subprocess
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
@@ -18,6 +19,7 @@ from ci_xray.jobs import request_scan
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 router = APIRouter(include_in_schema=False)
 ORDER = ["critical", "high", "medium", "low", "info"]
+SHOWN_ROWS = 20  # serious rows shown per card before "Show N more"
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -29,6 +31,7 @@ class Row:
     finding: FindingRow
     count: int
     scanners: list[str]
+    note: str = ""  # the finding's title, shown only when it differs from the card's usual one
 
 
 def collapse(findings: list[FindingRow]) -> list[Row]:
@@ -53,13 +56,21 @@ class Group:
     def worst(self) -> str:
         return min((f.severity.value for f in self.findings), key=ORDER.index)
 
+    def _rows(self, low: bool) -> list[Row]:
+        usual = Counter(f.title for f in self.findings).most_common(1)[0][0]
+        rows = collapse([f for f in self.findings
+                         if (f.severity.value in ("low", "info")) == low])
+        for r in rows:
+            r.note = "" if r.finding.title == usual else r.finding.title
+        return rows
+
     @property
     def serious_rows(self) -> list[Row]:
-        return collapse([f for f in self.findings if f.severity.value not in ("low", "info")])
+        return self._rows(low=False)
 
     @property
     def low_rows(self) -> list[Row]:
-        return collapse([f for f in self.findings if f.severity.value in ("low", "info")])
+        return self._rows(low=True)
 
 
 def group_findings(findings: list[FindingRow]) -> tuple[list[Group], Group | None]:
@@ -108,7 +119,7 @@ def report_page(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Re
     counts = {sev: sum(1 for f in scan.findings if f.severity.value == sev) for sev in ORDER}
     return templates.TemplateResponse(request, "scan.html", {
         "scan": scan, "repo": f"{scan.repository.owner}/{scan.repository.name}",
-        "groups": groups, "lint": lint, "counts": counts})
+        "groups": groups, "lint": lint, "counts": counts, "shown": SHOWN_ROWS})
 
 
 @router.get("/r/{scan_id}/status", response_class=HTMLResponse)

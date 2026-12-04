@@ -40,3 +40,5 @@ td.by { white-space:nowrap; text-align:right; }
 @keyframes pulse { from { opacity:.3; } to { opacity:1; } }
 .clean { font-size:18px; color:var(--ok); }
 .low { margin-top:10px; } .low summary { cursor:pointer; color:var(--muted); font-size:14px; }
+.note { color:var(--muted); font-size:13px; margin-top:2px; }
+td code { word-break:break-all; }

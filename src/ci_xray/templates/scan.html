@@ -37,7 +37,14 @@
     <p><strong>Why it matters:</strong> {{ g.text.why }}</p>
     <p><strong>How to fix:</strong> {{ g.text.fix }}
       <a href="{{ g.text.docs }}" rel="noopener noreferrer">Read more</a></p>
-    {% if g.serious_rows %}{% with rows=g.serious_rows %}{% include "_rows.html" %}{% endwith %}{% endif %}
+    {% set serious = g.serious_rows %}
+    {% if serious %}{% with rows=serious[:shown] %}{% include "_rows.html" %}{% endwith %}{% endif %}
+    {% if serious|length > shown %}
+    <details class="low">
+      <summary>Show {{ serious|length - shown }} more</summary>
+      {% with rows=serious[shown:] %}{% include "_rows.html" %}{% endwith %}
+    </details>
+    {% endif %}
     {% if g.low_rows %}
     <details class="low">
       <summary>Show {{ g.low_rows|length }} low-severity {{ "location" if g.low_rows|length == 1 else "locations" }}</summary>
