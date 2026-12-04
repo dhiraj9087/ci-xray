@@ -1,0 +1,120 @@
+"""Server-rendered pages: submit a repo, watch the scan, read the report."""
+import subprocess
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from ci_xray.db import FindingRow, Scan, ScanStatus, get_session
+from ci_xray.explain import Explanation, explain
+from ci_xray.fetch import parse_repo
+from ci_xray.jobs import request_scan
+
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+router = APIRouter(include_in_schema=False)
+ORDER = ["critical", "high", "medium", "low", "info"]
+
+
+SessionDep = Annotated[Session, Depends(get_session)]
+
+
+@dataclass
+class Row:
+    """One table row. Findings on the same line with the same severity are shown once."""
+    finding: FindingRow
+    count: int
+    scanners: list[str]
+
+
+def collapse(findings: list[FindingRow]) -> list[Row]:
+    rows: dict[tuple[str, int | None, str], Row] = {}
+    for f in findings:
+        key = (f.file_path, f.line, f.severity.value)
+        if key in rows:
+            rows[key].count += 1
+            rows[key].scanners = sorted({*rows[key].scanners, *(s.scanner for s in f.sources)})
+        else:
+            rows[key] = Row(f, 1, sorted(s.scanner for s in f.sources))
+    return list(rows.values())
+
+
+@dataclass
+class Group:
+    category: str
+    text: Explanation
+    findings: list[FindingRow] = field(default_factory=list)
+
+    @property
+    def worst(self) -> str:
+        return min((f.severity.value for f in self.findings), key=ORDER.index)
+
+    @property
+    def serious_rows(self) -> list[Row]:
+        return collapse([f for f in self.findings if f.severity.value not in ("low", "info")])
+
+    @property
+    def low_rows(self) -> list[Row]:
+        return collapse([f for f in self.findings if f.severity.value in ("low", "info")])
+
+
+def group_findings(findings: list[FindingRow]) -> tuple[list[Group], Group | None]:
+    """Categories worst-first; lint separately so it can be folded away."""
+    groups: dict[str, Group] = {}
+    for f in sorted(findings, key=lambda f: (ORDER.index(f.severity.value), f.file_path,
+                                             f.line or 0)):
+        groups.setdefault(f.category, Group(f.category, explain(f.category))).findings.append(f)
+    lint = groups.pop("lint", None)
+    ranked = sorted(groups.values(), key=lambda g: (ORDER.index(g.worst), -len(g.findings)))
+    return ranked, lint
+
+
+@router.get("/", response_class=HTMLResponse)
+def index(request: Request) -> Response:
+    return templates.TemplateResponse(request, "index.html", {"error": None, "repo": ""})
+
+
+@router.post("/scan", response_class=HTMLResponse)
+def submit(request: Request, repo: Annotated[str, Form(max_length=200)],
+           force: Annotated[bool, Form()] = False) -> Response:
+    error = None
+    try:
+        scan_id, _ = request_scan(*parse_repo(repo), force=force)
+    except ValueError as e:
+        error = str(e)
+    except subprocess.CalledProcessError:
+        error = "That repository doesn't exist, is private, or has no commits."
+    if error:
+        return templates.TemplateResponse(request, "index.html",
+                                          {"error": error, "repo": repo}, status_code=400)
+    return RedirectResponse(f"/r/{scan_id}", status_code=303)
+
+
+def _load(session: Session, scan_id: uuid.UUID) -> Scan:
+    found = session.get(Scan, scan_id)
+    if found is None:
+        raise HTTPException(404, "scan not found")
+    return found
+
+
+@router.get("/r/{scan_id}", response_class=HTMLResponse)
+def report_page(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Response:
+    scan = _load(session, scan_id)
+    groups, lint = group_findings(scan.findings) if scan.status is ScanStatus.done else ([], None)
+    counts = {sev: sum(1 for f in scan.findings if f.severity.value == sev) for sev in ORDER}
+    return templates.TemplateResponse(request, "scan.html", {
+        "scan": scan, "repo": f"{scan.repository.owner}/{scan.repository.name}",
+        "groups": groups, "lint": lint, "counts": counts})
+
+
+@router.get("/r/{scan_id}/status", response_class=HTMLResponse)
+def status_fragment(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Response:
+    """Polled by htmx while a scan runs; tells the page to reload once it has finished."""
+    scan = _load(session, scan_id)
+    if scan.status in (ScanStatus.done, ScanStatus.failed):
+        return Response(status_code=200, headers={"HX-Refresh": "true"})
+    return templates.TemplateResponse(request, "_status.html", {"scan": scan})

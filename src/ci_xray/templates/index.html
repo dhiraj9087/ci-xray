@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="hero">
+  <h1>How safe are your CI pipelines?</h1>
+  <p>Paste a public GitHub repository. Four open-source scanners check its workflows,
+     and you get one grade with a plain-English fix for every problem.</p>
+  <form method="post" action="/scan" class="scan-form">
+    <input name="repo" value="{{ repo }}" placeholder="owner/repo or https://github.com/owner/repo"
+           required maxlength="200" autofocus aria-label="Repository">
+    <button type="submit">Scan</button>
+  </form>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+</section>
+{% endblock %}

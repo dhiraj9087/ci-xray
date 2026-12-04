@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ repo }} · CI X-ray{% endblock %}
+{% block main %}
+<section class="summary">
+  <div>
+    <h1><a href="https://github.com/{{ repo }}" rel="nofollow noopener noreferrer">{{ repo }}</a></h1>
+    <p class="meta">commit {{ scan.commit_sha[:7] }} · ruleset {{ scan.ruleset_version }}</p>
+  </div>
+  {% if scan.status.value == "done" %}
+  <div class="grade grade-{{ scan.grade }}" aria-label="Grade {{ scan.grade }}">
+    <span class="letter">{{ scan.grade }}</span><span class="score">{{ scan.score }}/100</span>
+  </div>
+  {% endif %}
+</section>
+
+{% if scan.status.value in ("queued", "running") %}
+  {% include "_status.html" %}
+{% elif scan.status.value == "failed" %}
+  <section class="failed">
+    <h2>The scan didn't finish</h2>
+    <p>{{ scan.error }}</p>
+    <form method="post" action="/scan"><input type="hidden" name="repo" value="{{ repo }}">
+      <input type="hidden" name="force" value="true"><button type="submit">Try again</button></form>
+  </section>
+{% else %}
+  <ul class="counts">
+    {% for sev in ["critical", "high", "medium", "low"] %}
+      <li class="sev-{{ sev }}"><strong>{{ counts[sev] }}</strong> {{ sev }}</li>
+    {% endfor %}
+  </ul>
+  {% if not groups and not lint %}<p class="clean">No problems found. Nice work.</p>{% endif %}
+
+  {% for g in groups %}
+  <section class="group">
+    <h2><span class="badge sev-{{ g.worst }}">{{ g.worst }}</span> {{ g.text.name }}
+      <span class="n">{{ g.findings|length }}</span></h2>
+    <p><strong>Why it matters:</strong> {{ g.text.why }}</p>
+    <p><strong>How to fix:</strong> {{ g.text.fix }}
+      <a href="{{ g.text.docs }}" rel="noopener noreferrer">Read more</a></p>
+    {% if g.serious_rows %}{% with rows=g.serious_rows %}{% include "_rows.html" %}{% endwith %}{% endif %}
+    {% if g.low_rows %}
+    <details class="low">
+      <summary>Show {{ g.low_rows|length }} low-severity {{ "location" if g.low_rows|length == 1 else "locations" }}</summary>
+      {% with rows=g.low_rows %}{% include "_rows.html" %}{% endwith %}
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% if lint %}
+  <details class="group lint">
+    <summary>{{ lint.text.name }} <span class="n">{{ lint.findings|length }}</span></summary>
+    <p>{{ lint.text.why }}</p>
+    <table>
+      {% for f in lint.findings %}
+      <tr><td><code>{{ f.file_path }}{% if f.line %}:{{ f.line }}{% endif %}</code></td>
+          <td>{{ f.sources[0].message if f.sources else f.title }}</td></tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
+{% endif %}
+{% endblock %}

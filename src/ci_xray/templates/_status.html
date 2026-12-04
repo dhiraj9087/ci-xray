@@ -1,0 +1,5 @@
+<div id="status" hx-get="/r/{{ scan.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML">
+  <p class="pending"><span class="dot"></span>
+    {% if scan.status.value == "queued" %}Waiting for a free scanner…{% else %}Scanning workflows…{% endif %}
+  </p>
+</div>

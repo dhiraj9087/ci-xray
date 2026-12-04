@@ -1,5 +1,6 @@
 import enum
 import uuid
+from collections.abc import Iterator
 from datetime import datetime
 
 from sqlalchemy import (
@@ -15,7 +16,14 @@ from sqlalchemy import (
     create_engine,
     func,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
 
 from ci_xray.config import settings
 from ci_xray.models import Severity
@@ -110,3 +118,9 @@ class FindingSource(Base):
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+
+def get_session() -> Iterator[Session]:
+    """FastAPI dependency: one session per request (tests swap this for a rolled-back one)."""
+    with SessionLocal() as s:
+        yield s

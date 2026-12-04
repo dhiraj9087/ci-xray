@@ -7,14 +7,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from ci_xray import api
-from ci_xray.db import FindingRow, FindingSource, Repository, Scan, ScanStatus
+from ci_xray.db import FindingRow, FindingSource, Repository, Scan, ScanStatus, get_session
 from ci_xray.models import Severity
 
 
 @pytest.fixture
 def client(session: Session) -> Iterator[TestClient]:
     """API client whose database calls go through the rolled-back test session."""
-    api.app.dependency_overrides[api.get_session] = lambda: session
+    api.app.dependency_overrides[get_session] = lambda: session
     yield TestClient(api.app)
     api.app.dependency_overrides.clear()
 

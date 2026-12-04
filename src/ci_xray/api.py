@@ -1,35 +1,45 @@
 import subprocess
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from redis import Redis
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ci_xray.config import settings
-from ci_xray.db import Scan, ScanStatus, SessionLocal
+from ci_xray.db import Scan, ScanStatus, get_session
 from ci_xray.fetch import parse_repo
 from ci_xray.jobs import request_scan
+from ci_xray.web import router as web_router
 
 app = FastAPI(title="CI X-ray", version="0.1.0")
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+app.include_router(web_router)
+
+SECURITY_HEADERS = {
+    # Reports describe weaknesses in other people's repos: keep them out of search engines.
+    "X-Robots-Tag": "noindex, nofollow",
+    # Only our own scripts and styles; no inline code, no framing, forms only to us.
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self'; style-src 'self'; "
+                                "img-src 'self' data:; connect-src 'self'; "
+                                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 @app.middleware("http")
-async def no_indexing(request: Request,
+async def security_headers(request: Request,
                       call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-    # Reports describe weaknesses in other people's repos: keep them out of search engines.
     response = await call_next(request)
-    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers.update(SECURITY_HEADERS)
     return response
-
-
-def get_session() -> Iterator[Session]:
-    with SessionLocal() as s:
-        yield s
 
 
 SessionDep = Annotated[Session, Depends(get_session)]

@@ -1,0 +1,11 @@
+<table>
+  {% for r in rows %}{% set f = r.finding %}
+  <tr>
+    <td><span class="badge sev-{{ f.severity.value }}">{{ f.severity.value }}</span></td>
+    <td><a href="https://github.com/{{ repo }}/blob/{{ scan.commit_sha }}/{{ f.file_path }}{% if f.line %}#L{{ f.line }}{% endif %}"
+           rel="nofollow noopener noreferrer"><code>{{ f.file_path }}{% if f.line %}:{{ f.line }}{% endif %}</code></a></td>
+    <td>{{ f.title }}{% if r.count > 1 %} <span class="n">×{{ r.count }}</span>{% endif %}</td>
+    <td class="by">{% for s in r.scanners %}<span class="chip">{{ s }}</span>{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
