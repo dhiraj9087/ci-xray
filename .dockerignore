@@ -1,3 +1,10 @@
-# Send Docker only what the scanner image needs: no .venv, no .git, no .env.
+# Allow-list: send Docker only what the two images need. Never .venv, .git or .env.
 *
-!rules/zizmor.yml
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!rules/
+!migrations/
+!alembic.ini
+**/__pycache__

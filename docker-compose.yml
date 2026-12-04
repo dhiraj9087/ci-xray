@@ -1,5 +1,6 @@
-# Local development services. Ports are bound to 127.0.0.1 only, so nothing
-# on your network can reach Postgres or Redis.
+# Postgres, Redis and the API. Ports are bound to 127.0.0.1 only.
+# The worker runs on the host (`uv run xray worker`): it starts the scanner
+# sandboxes, and giving a container the Docker socket would give it root on the host.
 services:
   postgres:
     image: postgres:16-alpine
@@ -28,6 +29,33 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: &app-env
+      XRAY_DATABASE_URL: postgresql+psycopg://xray:xray@postgres:5432/xray
+      XRAY_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment: *app-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   pgdata:
