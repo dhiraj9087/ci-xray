@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -7,6 +9,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://xray:xray@127.0.0.1:5432/xray"
     redis_url: str = "redis://127.0.0.1:6379/0"
+    # Set to an image name (e.g. ci-xray-scanners:0.1) to run every scanner in a
+    # locked-down container. Unset: scanners run directly on this machine (dev only).
+    sandbox_image: str | None = None
+    # Scratch space for clones. It must be inside your home folder on a Mac,
+    # because Colima only shares the home folder with containers.
+    work_dir: Path = Path.home() / ".cache" / "ci-xray"
 
 
 settings = Settings()

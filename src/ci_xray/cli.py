@@ -34,7 +34,8 @@ def main() -> None:
 @app.command()
 def scan(target: str, catalog: Path = DEFAULT_CATALOG) -> None:
     """Scan a local folder or a public GitHub repo (owner/repo), right now."""
-    with tempfile.TemporaryDirectory() as tmp:
+    settings.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=settings.work_dir) as tmp:
         sha = None
         root = Path(target)
         if not root.is_dir():

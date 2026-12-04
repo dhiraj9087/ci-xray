@@ -35,7 +35,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.ruff.lint.per-file-ignores]
 "src/ci_xray/runner.py" = ["S603", "S607"]
 "src/ci_xray/fetch.py" = ["S603", "S607"]
-"tests/*" = ["S101"]
+"tests/*" = ["S101", "S603", "S607"]
 
 [tool.mypy]
 strict = true

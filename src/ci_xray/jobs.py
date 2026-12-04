@@ -92,7 +92,8 @@ def run_scan(scan_id: uuid.UUID) -> None:
         scan.status = ScanStatus.running
         s.commit()
         try:
-            with tempfile.TemporaryDirectory() as tmp:
+            settings.work_dir.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=settings.work_dir) as tmp:
                 root = Path(tmp) / "repo"
                 sparse_clone(scan.repository.owner, scan.repository.name, root,
                              ref=scan.commit_sha)
