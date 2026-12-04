@@ -1,5 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ repo }} · CI X-ray{% endblock %}
+{% block meta %}{% if scan.status.value == "done" %}
+  <meta property="og:title" content="{{ repo }}: CI/CD security grade {{ scan.grade }}">
+  <meta property="og:description" content="{{ scan.score }}/100 from four open-source scanners, with a plain-English fix for every problem.">
+  <meta property="og:image" content="{{ base }}/api/v1/scans/{{ scan.id }}/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta name="twitter:card" content="summary_large_image">
+{% endif %}{% endblock %}
 {% block main %}
 <section class="summary">
   <div>
@@ -29,6 +37,14 @@
     {% endfor %}
   </ul>
   {% if not groups and not lint %}<p class="clean">No problems found. Nice work.</p>{% endif %}
+
+  <details class="group share">
+    <summary>Share this grade</summary>
+    <p><a href="/api/v1/scans/{{ scan.id }}/card.png" download="{{ repo|replace('/', '-') }}-ci-xray.png">
+      <img src="/api/v1/scans/{{ scan.id }}/card.png" alt="Scorecard: {{ repo }}, grade {{ scan.grade }}" width="600" height="314"></a></p>
+    <p>Add the badge to your README:</p>
+    <pre><code>[![CI X-ray]({{ base }}/api/v1/repos/{{ repo }}/badge.svg)]({{ base }}/r/{{ scan.id }})</code></pre>
+  </details>
 
   {% for g in groups %}
   <section class="group">

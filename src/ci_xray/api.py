@@ -9,13 +9,15 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from redis import Redis
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ci_xray.config import settings
-from ci_xray.db import Scan, ScanStatus, get_session
+from ci_xray.db import Repository, Scan, ScanStatus, get_session
 from ci_xray.fetch import parse_repo
 from ci_xray.jobs import request_scan
+from ci_xray.render import badge_svg, card_png
+from ci_xray.score import RULESET_VERSION
 from ci_xray.web import router as web_router
 
 app = FastAPI(title="CI X-ray", version="0.1.0")
@@ -142,6 +144,42 @@ def get_report(scan_id: uuid.UUID, session: SessionDep) -> dict[str, object]:
         FindingOut(category=f.category, severity=f.severity.value, file=f.file_path,
                    line=f.line, title=f.title, scanners=sorted(s.scanner for s in f.sources))
         for f in rows]}
+
+
+@app.get("/api/v1/scans/{scan_id}/card.png", response_class=Response,
+         responses={200: {"content": {"image/png": {}}}})
+def get_card(scan_id: uuid.UUID, session: SessionDep) -> Response:
+    """The 1200x627 scorecard image, sized for LinkedIn link previews."""
+    found = _load(session, scan_id)
+    if found.status is not ScanStatus.done or found.grade is None or found.score is None:
+        raise HTTPException(409, f"scan is {found.status.value}")
+    counts = {sev: sum(1 for f in found.findings if f.severity.value == sev)
+              for sev in ("critical", "high", "medium", "low")}
+    png = card_png(f"{found.repository.owner}/{found.repository.name}",
+                   found.grade, found.score, counts)
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})  # a scan never changes
+
+
+@app.get("/api/v1/repos/{owner}/{name}/badge.svg", response_class=Response,
+         responses={200: {"content": {"image/svg+xml": {}}}})
+def get_badge(owner: str, name: str, session: SessionDep) -> Response:
+    """README badge with the latest grade. Unknown repos get a grey badge, not an error,
+    so a README never shows a broken image."""
+    grade, points = None, None
+    try:
+        parse_repo(f"{owner}/{name}")
+        latest = session.scalar(
+            select(Scan).join(Repository)
+            .where(Repository.owner == owner, Repository.name == name,
+                   Scan.status == ScanStatus.done, Scan.ruleset_version == RULESET_VERSION)
+            .order_by(Scan.finished_at.desc()).limit(1))
+        if latest is not None:
+            grade, points = latest.grade, latest.score
+    except ValueError:
+        pass
+    return Response(badge_svg(grade, points), media_type="image/svg+xml",
+                    headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/healthz")

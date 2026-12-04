@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from ci_xray.config import settings
 from ci_xray.db import FindingRow, Scan, ScanStatus, get_session
 from ci_xray.explain import Explanation, explain
 from ci_xray.fetch import parse_repo
@@ -119,7 +120,8 @@ def report_page(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Re
     counts = {sev: sum(1 for f in scan.findings if f.severity.value == sev) for sev in ORDER}
     return templates.TemplateResponse(request, "scan.html", {
         "scan": scan, "repo": f"{scan.repository.owner}/{scan.repository.name}",
-        "groups": groups, "lint": lint, "counts": counts, "shown": SHOWN_ROWS})
+        "groups": groups, "lint": lint, "counts": counts, "shown": SHOWN_ROWS,
+        "base": settings.public_url.rstrip("/")})
 
 
 @router.get("/r/{scan_id}/status", response_class=HTMLResponse)

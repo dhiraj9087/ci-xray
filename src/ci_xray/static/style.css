@@ -42,3 +42,6 @@ td.by { white-space:nowrap; text-align:right; }
 .low { margin-top:10px; } .low summary { cursor:pointer; color:var(--muted); font-size:14px; }
 .note { color:var(--muted); font-size:13px; margin-top:2px; }
 td code { word-break:break-all; }
+.share summary { cursor:pointer; font-weight:600; }
+.share img { max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; }
+pre { background:#f3f4f6; padding:10px 12px; border-radius:8px; overflow-x:auto; font-size:13px; }

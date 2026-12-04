@@ -74,6 +74,7 @@ def test_report_groups_worst_first_and_folds_lint(client: TestClient,
     assert html.index("Untrusted input runs as code") < html.index("Action not pinned")
     assert "<details" in html and "Workflow quality issues" in html
     assert f"/blob/{'e' * 40}/.github/workflows/ci.yml#L11" in html
+    assert f'og:image" content="http://localhost:8000/api/v1/scans/{scan.id}/card.png"' in html
 
 
 def test_finding_text_is_escaped(client: TestClient, session: Session) -> None:
