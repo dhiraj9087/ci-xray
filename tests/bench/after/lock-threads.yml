@@ -1,0 +1,20 @@
+name: lock-threads
+on:
+  schedule:
+    - cron: '30 2 * * *'
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Post a closing note
+        run: |
+          echo "Locking old threads."
+
+          echo "Open a new issue if you still see the problem."
+      - name: Lock
+        run: echo "locking"

@@ -57,20 +57,26 @@ class FakeModel:
 
 
 def check(fixed: str) -> tuple[bool, str]:
-    outcome = verify(FILE, ORIGINAL, fixed, "template-injection", fake_scan)
+    outcome = verify(FILE, ORIGINAL, fixed, "template-injection", line=9, scan=fake_scan)
     return outcome.verified, " ".join(outcome.log)
 
 
 def test_a_real_fix_is_verified() -> None:
     ok, log = check(GOOD)
     assert ok, log
-    assert "reported 1 time(s) before, 0 after" in log
+    assert "1 scanner report(s) before the fix, 0 after" in log
 
 
 def test_env_expression_in_the_script_is_rejected() -> None:
-    assert check(STILL_INJECTABLE) == (False, "'Untrusted input runs as code': reported 1 "
-                                              "time(s) before, 1 after. The problem is still "
-                                              "there.")
+    assert check(STILL_INJECTABLE) == (False, "'Untrusted input runs as code' in that step: "
+                                              "1 scanner report(s) before the fix, 1 after. "
+                                              "The problem is still there.")
+
+
+def test_without_a_step_every_scanner_must_report_less() -> None:
+    outcome = verify(FILE, ORIGINAL, STILL_INJECTABLE, "template-injection", scan=fake_scan)
+    assert not outcome.verified
+    assert outcome.log[0].startswith("'Untrusted input runs as code' in the file:")
 
 
 def test_a_fix_that_adds_a_problem_is_rejected() -> None:
@@ -92,7 +98,7 @@ def test_cheap_checks_reject_before_scanning(fixed: str, reason: str) -> None:
 
 
 def test_problem_not_reproducible_on_its_own_is_rejected() -> None:
-    outcome = verify(FILE, ORIGINAL, GOOD, "excessive-permissions", fake_scan)
+    outcome = verify(FILE, ORIGINAL, GOOD, "excessive-permissions", scan=fake_scan)
     assert not outcome.verified
     assert "can't be checked" in outcome.log[0]
 
@@ -101,7 +107,7 @@ def test_scanner_failure_is_an_error_not_a_verdict() -> None:
     def broken(root: Path) -> tuple[list[ScannerResult], list[Finding]]:
         return [ScannerResult("zizmor", ok=False, error="timeout after 60s")], []
     with pytest.raises(ScanError, match="timeout"):
-        verify(FILE, ORIGINAL, GOOD, "template-injection", broken)
+        verify(FILE, ORIGINAL, GOOD, "template-injection", scan=broken)
 
 
 def test_paths_outside_github_are_refused() -> None:
@@ -113,7 +119,7 @@ def test_paths_outside_github_are_refused() -> None:
 def test_suggest_asks_the_model_and_verifies() -> None:
     reply = f"```yaml\n{GOOD}```\nMoved the title into an env variable."
     outcome = suggest(FakeModel(reply), category="template-injection", file_path=FILE,
-                      line=9, content=ORIGINAL, scan=fake_scan)
+                      line=9, content=ORIGINAL, scan=fake_scan, rules=False)
     assert outcome.verified
     assert outcome.explanation == "Moved the title into an env variable."
     assert '+      - run: echo "Thanks for $TITLE"' in outcome.diff
@@ -121,7 +127,7 @@ def test_suggest_asks_the_model_and_verifies() -> None:
 
 def test_suggest_without_a_yaml_block_is_rejected() -> None:
     outcome = suggest(FakeModel("Sorry, I can't help."), category="template-injection",
-                      file_path=FILE, line=9, content=ORIGINAL, scan=fake_scan)
+                      file_path=FILE, line=9, content=ORIGINAL, scan=fake_scan, rules=False)
     assert not outcome.verified
     assert "no corrected file" in outcome.log[0]
 
@@ -144,5 +150,80 @@ def test_real_scanners_reject_the_env_expression_fix() -> None:
                             "        env:\n"
                             "          TITLE: ${{ github.event.pull_request.title }}")
     bad = good.replace('"Thanks for $TITLE"', '"Thanks for ${{ env.TITLE }}"')
-    assert verify(path, original, good, "template-injection").verified
-    assert not verify(path, original, bad, "template-injection").verified
+    for line in (11, None):  # judged on the step, and on the whole file
+        assert verify(path, original, good, "template-injection", line).verified
+        assert not verify(path, original, bad, "template-injection", line).verified
+
+
+FAR = "".join(f"# note {n}\n" for n in range(1, 31))  # file lines 10-39
+
+
+def test_unrelated_changes_are_undone_before_checking() -> None:
+    original, good = ORIGINAL + FAR, GOOD + FAR
+    model_answer = good.replace("# note 28\n# note 29\n", "")  # also deleted 2 far lines
+    outcome = verify(FILE, original, model_answer, "template-injection", line=9,
+                     scan=fake_scan)
+    assert outcome.verified, outcome.log
+    assert outcome.log[0] == "Undid 1 unrelated change(s) away from the problem."
+    assert "note 28" not in outcome.diff
+
+
+def test_only_unrelated_changes_means_nothing_to_check() -> None:
+    original = ORIGINAL + FAR
+    outcome = verify(FILE, original, original.replace("# note 29\n", ""),
+                     "template-injection", line=9, scan=fake_scan)
+    assert not outcome.verified
+    assert outcome.log[-1] == "Nothing was changed near the problem."
+
+
+def test_problems_needing_a_person_never_reach_the_model() -> None:
+    class Exploding(FakeModel):
+        def complete(self, system: str, prompt: str) -> str:
+            raise AssertionError("model should not be called")
+    outcome = suggest(Exploding(""), category="unpinned-action", file_path=FILE, line=9,
+                      content=ORIGINAL, scan=fake_scan, rules=False)
+    assert "needs a person" in outcome.log[0]
+
+
+class ScriptedModel:
+    """Gives a fixed sequence of answers and keeps the prompts it was sent."""
+    name = "fake/scripted"
+
+    def __init__(self, *replies: str) -> None:
+        self.replies, self.prompts = list(replies), []
+
+    def complete(self, system: str, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return self.replies.pop(0)
+
+
+def test_a_rejected_answer_gets_a_second_try_with_the_reason() -> None:
+    model = ScriptedModel(f"```yaml\n{STILL_INJECTABLE}```\nfirst",
+                          f"```yaml\n{GOOD}```\nsecond")
+    outcome = suggest(model, category="template-injection", file_path=FILE, line=9,
+                      content=ORIGINAL, scan=fake_scan, rules=False)
+    assert outcome.verified
+    assert outcome.explanation == "second"
+    assert outcome.log[-1] == "Attempt 2 of 2."
+    assert "The problem is still there." in model.prompts[1]
+    assert "${{ env.TITLE }}" in model.prompts[1]  # the rejected change is shown back
+
+
+def test_two_rejections_give_up() -> None:
+    model = ScriptedModel("no code here", "still no code")
+    outcome = suggest(model, category="template-injection", file_path=FILE, line=9,
+                      content=ORIGINAL, scan=fake_scan, rules=False)
+    assert not outcome.verified
+    assert outcome.log == ["The model's reply had no corrected file in it.", "Attempt 2 of 2."]
+    assert "(no usable file)" in model.prompts[1]
+
+
+def test_a_rule_fixes_mechanical_problems_without_the_model() -> None:
+    class Exploding(FakeModel):
+        def complete(self, system: str, prompt: str) -> str:
+            raise AssertionError("model should not be called")
+    outcome = suggest(Exploding(""), category="template-injection", file_path=FILE, line=9,
+                      content=ORIGINAL, scan=fake_scan)
+    assert (outcome.verified, outcome.by) == (True, "rule")
+    assert outcome.log[-1] == "Fixed by a built-in rule, not AI."
+    assert '"Thanks for ${PULL_REQUEST_TITLE}"' in outcome.diff

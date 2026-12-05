@@ -22,7 +22,7 @@ from ci_xray.db import (
     SessionLocal,
 )
 from ci_xray.fetch import head_sha, read_repo_file, sparse_clone
-from ci_xray.fixes import PROMPT_VERSION, FixModel, OllamaModel
+from ci_xray.fixes import FIXABLE, PROMPT_VERSION, FixModel, OllamaModel
 from ci_xray.models import Finding
 from ci_xray.pipeline import scan_folder
 from ci_xray.runner import ScannerResult
@@ -129,6 +129,8 @@ def request_fix(finding_id: int, enqueue: bool = True) -> tuple[uuid.UUID, bool]
             finding = s.get(FindingRow, finding_id)
             if finding is None:
                 raise LookupError(f"no finding {finding_id}")
+            if finding.category not in FIXABLE:
+                raise ValueError(f"no AI fix for {finding.category} findings")
             existing = s.scalar(select(FixSuggestion).where(
                 FixSuggestion.finding_id == finding_id, FixSuggestion.model == model,
                 FixSuggestion.prompt_version == PROMPT_VERSION))
@@ -191,7 +193,8 @@ def run_fix(fix_id: uuid.UUID, model: FixModel | None = None) -> None:
             else:
                 save_fix(fix, suggest(model or fix_model(), category=finding.category,
                                       file_path=finding.file_path, line=finding.line,
-                                      content=content))
+                                      content=content,
+                                      messages=[src.message for src in finding.sources]))
         except Exception as e:
             fix.status = FixStatus.failed
             fix.error = f"{type(e).__name__}: {e}"[:2000]

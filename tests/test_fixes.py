@@ -3,7 +3,18 @@ import json
 import httpx
 import pytest
 
-from ci_xray.fixes import OllamaModel, build_prompt, changed_lines, make_diff, parse_reply
+from ci_xray.fixes import (
+    FIXABLE,
+    MODEL_HINTS,
+    OllamaModel,
+    build_prompt,
+    changed_lines,
+    context_size,
+    keep_local,
+    make_diff,
+    parse_reply,
+    retry_note,
+)
 
 ORIGINAL = """name: greet
 on: pull_request
@@ -63,7 +74,7 @@ def test_ollama_client_sends_a_deterministic_chat_request() -> None:
     assert model.complete("sys", "prompt") == "ok"
     assert seen["url"] == "http://127.0.0.1:11434/api/chat"
     assert seen["stream"] is False
-    assert seen["options"] == {"temperature": 0}
+    assert seen["options"] == {"temperature": 0, "num_ctx": 4096}
     assert model.name == "ollama/qwen2.5-coder:7b"
 
 
@@ -73,3 +84,50 @@ def test_ollama_missing_model_says_how_to_fix_it() -> None:
     model = OllamaModel("http://ollama", "tiny:1b", client=fake)
     with pytest.raises(RuntimeError, match="ollama pull tiny:1b"):
         model.complete("s", "p")
+
+
+LONG = "".join(f"# line {n}\n" for n in range(1, 31))  # lines 1-30
+
+
+def test_keep_local_undoes_changes_far_from_the_problem() -> None:
+    new = LONG.replace("# line 2\n", "").replace("# line 25\n", "# FIXED 25\n")
+    kept, dropped = keep_local(LONG, new, 25, "template-injection")
+    assert (kept, dropped) == (LONG.replace("# line 25\n", "# FIXED 25\n"), 1)
+
+
+def test_keep_local_lets_permissions_move_to_a_job_far_away() -> None:
+    old = "permissions:\n  issues: write\n" + LONG
+    new = "permissions:\n  contents: read\n" + LONG.replace(
+        "# line 28\n", "# line 28\n    permissions:\n      issues: write\n")
+    assert keep_local(old, new, 2, "excessive-permissions") == (new, 0)
+    assert keep_local(old, new, 2, "template-injection")[1] == 1  # only for permissions
+
+
+def test_keep_local_without_a_line_keeps_everything() -> None:
+    assert keep_local(LONG, "x\n", None, "template-injection") == ("x\n", 0)
+
+
+def test_prompt_includes_scanner_messages_and_the_recipe() -> None:
+    p = build_prompt(problem="p", why="w", how=MODEL_HINTS["credential-persistence"],
+                     file_path=".github/workflows/x.yml", line=3, content="a: 1\n",
+                     messages=["does not set\n   persist-credentials: false"])
+    assert "- does not set persist-credentials: false\n" in p
+    assert "persist-credentials: false under" in p
+
+
+def test_only_clear_local_problems_are_offered() -> None:
+    assert set(MODEL_HINTS) == FIXABLE
+    assert "unpinned-action" not in FIXABLE  # a model would invent the commit SHA
+
+
+def test_context_grows_with_the_file_but_is_capped() -> None:
+    assert context_size("x" * 300) == 4096
+    assert context_size("x" * 12_000) == 10240   # 8000 + 1024, rounded up to 2048s
+    assert context_size("x" * 90_000) == 16384
+
+
+def test_retry_note_explains_the_rejection() -> None:
+    note = retry_note(["The problem is still there."], "-old\n+new\n")
+    assert "- The problem is still there.\n" in note
+    assert "-old\n+new" in note
+    assert "Start from the original file" in note

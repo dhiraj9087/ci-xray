@@ -1,0 +1,13 @@
+name: title-injection
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Thanks for $PR_TITLE"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}

@@ -1,0 +1,13 @@
+name: two-inputs
+on:
+  issues:
+    types: [opened, edited]
+permissions:
+  contents: read
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Title: ${{ github.event.issue.title }}"
+          echo "Body: ${{ github.event.issue.body }}"

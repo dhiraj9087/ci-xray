@@ -1,0 +1,181 @@
+import pytest
+
+from ci_xray.codefix import code_fix, env_name, find_step
+
+
+def fix(category: str, workflow: str, line: int) -> str | None:
+    result = code_fix(category, workflow, line)
+    return None if result is None else result[0]
+
+
+HEAD = """name: t
+on: pull_request
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+"""  # the first step starts on line 7
+
+
+def test_double_quoted_and_bare_expressions() -> None:
+    """Bare expressions stay bare: `run: ${{ matrix.tool }} dist/` needs word splitting."""
+    wf = HEAD + """      - run: |
+          echo "Title: ${{ github.event.pull_request.title }}"
+          gh pr comment ${{ github.event.pull_request.number }}
+"""
+    assert fix("template-injection", wf, 8) == HEAD + """      - run: |
+          echo "Title: ${PULL_REQUEST_TITLE}"
+          gh pr comment ${PULL_REQUEST_NUMBER}
+        env:
+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+"""
+
+
+def test_single_quoted_strings_become_double_quoted() -> None:
+    wf = HEAD + """      - run: |
+          merged='${{ github.event.pull_request.merged }}'
+          name='Build ${{ inputs.os }} v${{ inputs.version }}'
+"""
+    fixed = fix("template-injection", wf, 8)
+    assert fixed is not None
+    assert "merged=\"${PULL_REQUEST_MERGED}\"" in fixed
+    assert 'name="Build ${INPUTS_OS} v${INPUTS_VERSION}"' in fixed
+
+
+def test_single_quotes_with_other_shell_syntax_are_left_to_the_model() -> None:
+    wf = HEAD + """      - run: echo 'cost: $5 for ${{ github.head_ref }}'
+"""
+    assert fix("template-injection", wf, 7) is None
+
+
+def test_existing_env_entries_are_reused_and_kept() -> None:
+    wf = HEAD + """      - env:
+          REF: ${{ github.head_ref }}
+        run: |
+          echo "${{ github.head_ref }} ${{ github.event.issue.title }}"
+"""
+    assert fix("template-injection", wf, 10) == HEAD + """      - env:
+          REF: ${{ github.head_ref }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          echo "${REF} ${ISSUE_TITLE}"
+"""
+
+
+def test_here_documents() -> None:
+    wf = HEAD + """      - run: |
+          cat > notes.md <<EOF
+          Title: ${{ github.event.issue.title }}
+          EOF
+"""
+    fixed = fix("template-injection", wf, 9)
+    assert fixed is not None and "Title: ${ISSUE_TITLE}\n" in fixed  # no quotes added
+    quoted = wf.replace("<<EOF", "<<'EOF'")
+    assert fix("template-injection", quoted, 9) is None  # <<'EOF' never expands
+
+
+def test_github_script_strings() -> None:
+    wf = HEAD + """      - uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "${{ github.event.pull_request.title }}";
+            const url = "https://github.com/${{ github.repository }}/pull/1";
+"""
+    fixed = fix("template-injection", wf, 10)
+    assert fixed is not None
+    assert "const title = process.env.PULL_REQUEST_TITLE;" in fixed
+    assert "const url = `https://github.com/${process.env.GITHUB_REPOSITORY}/pull/1`;" in fixed
+    assert "        env:\n          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}" \
+        in fixed
+
+
+def test_expressions_used_as_javascript_code_are_left_to_the_model() -> None:
+    wf = HEAD + """      - uses: actions/github-script@v7
+        with:
+          script: |
+            const changed = ${{ steps.check.outputs.changed }};
+"""
+    assert fix("template-injection", wf, 10) is None  # a string would change its type
+
+
+@pytest.mark.parametrize("step", [
+    '      - run: "echo ${{ github.head_ref }}"\n',            # YAML-quoted script
+    "      - env: {A: b}\n        run: echo ${{ github.head_ref }}\n",  # flow-style env
+])
+def test_unusual_yaml_is_left_to_the_model(step: str) -> None:
+    assert fix("template-injection", HEAD + step, 7) is None
+
+
+def test_checkout_credentials() -> None:
+    bare = HEAD + "      - uses: actions/checkout@v4\n      - run: make\n"
+    assert fix("credential-persistence", bare, 7) == HEAD + (
+        "      - uses: actions/checkout@v4\n        with:\n"
+        "          persist-credentials: false\n      - run: make\n")
+    opts = HEAD + "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n"
+    assert fix("credential-persistence", opts, 7) == opts + "          persist-credentials: false\n"
+    true = opts.replace("fetch-depth: 0", "persist-credentials: true")
+    assert fix("credential-persistence", true, 7) == opts.replace(
+        "fetch-depth: 0", "persist-credentials: false")
+    assert fix("credential-persistence", HEAD + "      - uses: actions/setup-go@v5\n", 7) is None
+
+
+def test_steps_in_composite_actions_and_unindented_lists() -> None:
+    action = """runs:
+  using: composite
+  steps:
+  - shell: bash
+    run: echo "${{ inputs.name }}"
+"""
+    step = find_step(action.splitlines(), 4)
+    assert step is not None and (step.start, step.end, step.key_indent) == (3, 4, 4)
+    assert fix("template-injection", action, 5) == """runs:
+  using: composite
+  steps:
+  - shell: bash
+    run: echo "${INPUTS_NAME}"
+    env:
+      INPUTS_NAME: ${{ inputs.name }}
+"""
+
+
+def test_lines_outside_any_step_get_no_rule() -> None:
+    wf = "name: t\non: push\nenv: ${{ fromJSON(inputs.vars) }}\njobs: {}\n"
+    assert fix("template-injection", wf, 3) is None
+    assert code_fix("excessive-permissions", wf, 3) is None  # needs judgment: the model
+
+
+def test_env_names_are_readable_and_unique() -> None:
+    assert env_name("github.event.issue.title", set()) == "ISSUE_TITLE"
+    assert env_name("github.head_ref", {"GITHUB_HEAD_REF"}) == "GITHUB_HEAD_REF_2"
+    assert env_name("inputs.edition != 'ce' && inputs.x", set()) == "INPUTS_EDITION"
+
+
+@pytest.mark.parametrize(("runs_on", "shell", "fixed"), [
+    ("ubuntu-latest", "", True),
+    ("windows-latest", "", False),                     # PowerShell by default
+    ("${{ matrix.os }}", "", True),                    # no Windows anywhere in the file
+    ("[self-hosted, windows]", "", False),
+    ("${{ matrix.os }}", "        shell: bash\n", True),
+    ("ubuntu-latest", "        shell: pwsh\n", False),
+])
+def test_only_scripts_that_surely_run_in_bash(runs_on: str, shell: str, fixed: bool) -> None:
+    wf = HEAD.replace("ubuntu-latest", runs_on) + (
+        '      - run: echo "${{ github.head_ref }}"\n' + shell)
+    assert (fix("template-injection", wf, 7) is not None) == fixed
+
+
+def test_a_matrix_that_includes_windows_is_skipped() -> None:
+    wf = HEAD.replace("runs-on: ubuntu-latest", "strategy:\n      matrix:\n        os: "
+                      "[ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}") + (
+        '      - run: echo "${{ github.head_ref }}"\n')
+    assert fix("template-injection", wf, 10) is None
+    with_bash = wf + "        shell: bash\n"
+    assert fix("template-injection", with_bash, 10) is not None
+
+
+def test_defaults_choosing_powershell_are_respected() -> None:
+    wf = HEAD.replace("jobs:", "defaults:\n  run:\n    shell: pwsh\njobs:") + (
+        '      - run: echo "${{ github.head_ref }}"\n')
+    assert fix("template-injection", wf, 10) is None
+

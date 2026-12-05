@@ -1,0 +1,13 @@
+name: issue-body-injection
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$ISSUE_BODY" > body.txt
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}

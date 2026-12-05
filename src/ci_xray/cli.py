@@ -4,17 +4,28 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from redis import Redis
 from rq import SimpleWorker, Worker
 from sqlalchemy import create_engine, text
 
+from ci_xray import bench as bench_mod
 from ci_xray.config import settings
-from ci_xray.db import FixStatus, FixSuggestion, Scan, SessionLocal
-from ci_xray.fetch import parse_repo, sparse_clone
-from ci_xray.jobs import fix_queue, request_fix, request_scan, run_fix, scan_queue
+from ci_xray.db import FindingRow, FixStatus, FixSuggestion, Scan, SessionLocal
+from ci_xray.fetch import parse_repo, read_repo_file, sparse_clone
+from ci_xray.fixes import FIXABLE, PROMPT_VERSION
+from ci_xray.jobs import (
+    fix_model,
+    fix_queue,
+    request_fix,
+    request_scan,
+    run_fix,
+    scan_queue,
+)
 from ci_xray.pipeline import DEFAULT_CATALOG, PARSERS, scan_folder
 from ci_xray.score import RULESET_VERSION, score
 
@@ -126,7 +137,7 @@ def fix(finding_id: int) -> None:
     """Suggest and verify a fix for one finding, right here (no worker needed)."""
     try:
         fix_id, _ = request_fix(finding_id, enqueue=False)
-    except LookupError as e:
+    except (LookupError, ValueError) as e:
         raise _fail(str(e), e) from e
     with SessionLocal() as s:
         queued = s.get(FixSuggestion, fix_id)
@@ -141,6 +152,56 @@ def fix(finding_id: int) -> None:
         for text in (row.error, row.log, row.explanation, row.diff):
             if text:
                 typer.echo(f"\n{text}")
+
+
+@app.command()
+def bench(
+    scan: Annotated[uuid.UUID | None, typer.Option(
+        help="Also try fixable findings from this stored scan (real repos).")] = None,
+    limit: Annotated[int, typer.Option(help="Most real findings to try.")] = 20,
+) -> None:
+    """Measure how often the fix model's answers pass verification."""
+    problems = bench_mod.case_problems()
+    if scan is not None:
+        problems += _scan_problems(scan, limit)
+    model = fix_model()
+    typer.echo(f"{len(problems)} problems, model {model.name}, prompt {PROMPT_VERSION}\n")
+    results = bench_mod.run(model, problems)
+    summary = bench_mod.summary(results)
+    typer.echo("\n" + json.dumps(summary, indent=2))
+    out = Path("out/bench")
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    path = out / f"{model.name.replace('/', '_').replace(':', '-')}-{stamp}.json"
+    path.write_text(json.dumps({"model": model.name, "prompt_version": PROMPT_VERSION,
+                                "summary": summary, "results": bench_mod.as_json(results)},
+                               indent=2))
+    typer.echo(f"saved {path}")
+
+
+def _scan_problems(scan_id: uuid.UUID, limit: int) -> list[bench_mod.Problem]:
+    with SessionLocal() as s:
+        found = s.get(Scan, scan_id)
+        if found is None:
+            raise _fail(f"no scan {scan_id}", LookupError())
+        repo, sha = found.repository, found.commit_sha
+        seen: dict[tuple[str, str], FindingRow] = {}
+        for f in sorted(found.findings, key=lambda f: (f.file_path, f.line or 0)):
+            if f.category in FIXABLE:
+                seen.setdefault((f.file_path, f.category), f)
+        picked = list(seen.values())[:limit]
+        rows = [(f.file_path, f.category, f.line, [src.message for src in f.sources])
+                for f in picked]
+    settings.work_dir.mkdir(parents=True, exist_ok=True)
+    problems = []
+    with tempfile.TemporaryDirectory(dir=settings.work_dir) as tmp:
+        root = Path(tmp) / "repo"
+        sparse_clone(repo.owner, repo.name, root, ref=sha)
+        for path, category, line, messages in rows:
+            problems.append(bench_mod.Problem(f"{repo.owner}/{repo.name}: {path}", path,
+                                              read_repo_file(root, path), category, line,
+                                              messages))
+    return problems
 
 
 @app.command()

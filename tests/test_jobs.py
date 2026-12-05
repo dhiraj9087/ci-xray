@@ -108,8 +108,8 @@ def test_symlinks_out_of_the_clone_are_refused(tmp_path: Path) -> None:
 @pytest.mark.skipif(not all(shutil.which(s) for s in SCANNERS),
                     reason="needs all four scanners installed")
 def test_fix_job_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Request, run and verify a fix against Postgres, with the real scanners, a fake
-    model and a fake clone. Then a second identical finding reuses the answer."""
+    """Request, run and verify a fix against Postgres, with the real scanners and a fake
+    clone. Then a second identical finding reuses the answer."""
     try:
         SessionLocal().connection().close()
     except OperationalError:
@@ -135,7 +135,15 @@ def test_fix_job_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
                        findings=[finding]))
             s.flush()
             ids.append(finding.id)
+        extra = FindingRow(scan_id=finding.scan_id, fingerprint="u" * 64, line=3,
+                           category="unpinned-action", severity=Severity.high,
+                           title="unpinned", file_path=finding.file_path)
+        s.add(extra)
+        s.flush()
+        unpinned = extra.id
     try:
+        with pytest.raises(ValueError, match="no AI fix"):
+            jobs.request_fix(unpinned, enqueue=False)  # pinning needs a real SHA, not a model
         first, created = jobs.request_fix(ids[0], enqueue=False)
         assert created
         assert jobs.request_fix(ids[0], enqueue=False) == (first, False)
@@ -146,10 +154,11 @@ def test_fix_job_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
             a, b = s.get(FixSuggestion, first), s.get(FixSuggestion, second)
             assert a is not None and b is not None
             assert a.status is FixStatus.verified, (a.error, a.log)
-            assert a.diff is not None and '"Thanks for $TITLE"' in a.diff
+            assert a.diff is not None and "${PULL_REQUEST_TITLE}" in a.diff
+            assert a.log is not None and "built-in rule" in a.log
             assert (b.status, b.diff) == (a.status, a.diff)
             assert b.log is not None and "Reused" in b.log
-        assert model.calls == 1
+        assert model.calls == 0  # a mechanical fix: the rule did it, not the model
     finally:
         with SessionLocal.begin() as s:
             s.execute(delete(Repository).where(Repository.owner == owner))
