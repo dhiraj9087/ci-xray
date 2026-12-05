@@ -49,3 +49,17 @@ def sparse_clone(owner: str, repo: str, dest: Path, ref: str = "HEAD") -> str:
     if len(files) > MAX_FILES or sum(p.stat().st_size for p in files) > MAX_BYTES:
         raise ValueError(".github/ is too large to scan")
     return _git("-C", str(dest), "rev-parse", "HEAD")
+
+
+def read_repo_file(root: Path, rel: str) -> str:
+    """Read a file from a clone, refusing anything that leads outside it.
+
+    A repo can contain a symlink like .github/workflows/x.yml -> /etc/passwd. Scanners
+    only ever see the clone inside their container, but an AI fix reads the file on
+    this machine and shows a diff of it, so a symlink must never be followed out.
+    """
+    base = root.resolve()
+    path = (root / rel).resolve()
+    if not path.is_relative_to(base):
+        raise ValueError(f"{rel} points outside the repository")
+    return path.read_text()

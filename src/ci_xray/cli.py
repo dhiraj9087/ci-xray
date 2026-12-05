@@ -12,9 +12,9 @@ from rq import SimpleWorker, Worker
 from sqlalchemy import create_engine, text
 
 from ci_xray.config import settings
-from ci_xray.db import Scan, SessionLocal
+from ci_xray.db import FixStatus, FixSuggestion, Scan, SessionLocal
 from ci_xray.fetch import parse_repo, sparse_clone
-from ci_xray.jobs import request_scan, scan_queue
+from ci_xray.jobs import fix_queue, request_fix, request_scan, run_fix, scan_queue
 from ci_xray.pipeline import DEFAULT_CATALOG, PARSERS, scan_folder
 from ci_xray.score import RULESET_VERSION, score
 
@@ -80,11 +80,11 @@ def enqueue(repo: str, force: bool = False) -> None:
 
 @app.command()
 def worker(burst: bool = typer.Option(False, help="Exit when the queue is empty.")) -> None:
-    """Run scan jobs from the queue."""
-    queue = scan_queue()
+    """Run scan and fix jobs from the queues (scans first)."""
+    queues = [scan_queue(), fix_queue()]
     # macOS can crash forked workers (Objective-C fork safety), so run jobs in-process there.
     worker_class = SimpleWorker if sys.platform == "darwin" else Worker
-    worker_class([queue], connection=queue.connection).work(burst=burst)
+    worker_class(queues, connection=queues[0].connection).work(burst=burst)
 
 
 @app.command()
@@ -107,6 +107,40 @@ def show(scan_id: uuid.UUID) -> None:
             "scanners": {r.scanner: r.ok for r in found.scanner_runs},
             "findings_by_category": counts,
         }, indent=2))
+
+
+@app.command()
+def findings(scan_id: uuid.UUID) -> None:
+    """List a stored scan's findings with their ids, for `xray fix`."""
+    with SessionLocal() as s:
+        found = s.get(Scan, scan_id)
+        if found is None:
+            raise _fail(f"no scan {scan_id}", LookupError())
+        for f in sorted(found.findings, key=lambda f: (f.file_path, f.line or 0)):
+            typer.echo(f"{f.id:>8}  {f.severity.value:8}  {f.category:24}  "
+                       f"{f.file_path}:{f.line or ''}")
+
+
+@app.command()
+def fix(finding_id: int) -> None:
+    """Suggest and verify a fix for one finding, right here (no worker needed)."""
+    try:
+        fix_id, _ = request_fix(finding_id, enqueue=False)
+    except LookupError as e:
+        raise _fail(str(e), e) from e
+    with SessionLocal() as s:
+        queued = s.get(FixSuggestion, fix_id)
+        if queued is not None and queued.status is FixStatus.queued:
+            run_fix(fix_id)  # otherwise it was done before: just show the stored answer
+    with SessionLocal() as s:
+        row = s.get(FixSuggestion, fix_id)
+        if row is None:
+            raise _fail(f"fix {fix_id} disappeared", LookupError())
+        seconds = (row.duration_ms or 0) / 1000
+        typer.echo(f"status: {row.status.value} ({row.model}, {seconds:.1f} s)")
+        for text in (row.error, row.log, row.explanation, row.diff):
+            if text:
+                typer.echo(f"\n{text}")
 
 
 @app.command()
