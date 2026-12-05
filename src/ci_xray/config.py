@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     sandbox_image: str | None = None
     # The address people reach the site at; used in share links and link previews.
     public_url: str = "http://localhost:8000"
+    # AI fixes. Ollama runs the model locally: no API key, no bill.
+    ollama_url: str = "http://127.0.0.1:11434"
+    fix_model: str = "qwen2.5-coder:7b"
     # Scratch space for clones. It must be inside your home folder on a Mac,
     # because Colima only shares the home folder with containers.
     work_dir: Path = Path.home() / ".cache" / "ci-xray"
