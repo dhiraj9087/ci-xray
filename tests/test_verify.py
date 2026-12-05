@@ -190,7 +190,7 @@ class ScriptedModel:
     name = "fake/scripted"
 
     def __init__(self, *replies: str) -> None:
-        self.replies, self.prompts = list(replies), []
+        self.replies, self.prompts = list(replies), list[str]()
 
     def complete(self, system: str, prompt: str) -> str:
         self.prompts.append(prompt)
@@ -227,3 +227,23 @@ def test_a_rule_fixes_mechanical_problems_without_the_model() -> None:
     assert (outcome.verified, outcome.by) == (True, "rule")
     assert outcome.log[-1] == "Fixed by a built-in rule, not AI."
     assert '"Thanks for ${PULL_REQUEST_TITLE}"' in outcome.diff
+
+
+def test_permissions_come_back_as_a_short_plan_not_a_whole_file() -> None:
+    original = ORIGINAL.replace("permissions:\n  contents: read\n", "permissions: write-all\n")
+    model = ScriptedModel("```yaml\npermissions:\n  contents: read\n```\nRead is enough.")
+    outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=3,
+                      content=original, scan=fake_scan)
+    assert outcome.verified, outcome.log
+    assert (outcome.by, outcome.explanation) == ("model", "Read is enough.")
+    assert "-permissions: write-all\n+permissions:\n+  contents: read" in outcome.diff
+    assert "Do not rewrite the" in model.prompts[0]
+
+
+def test_a_whole_file_instead_of_a_plan_is_rejected() -> None:
+    original = ORIGINAL.replace("permissions:\n  contents: read\n", "permissions: write-all\n")
+    model = ScriptedModel(f"```yaml\n{ORIGINAL}```", f"```yaml\n{ORIGINAL}```")
+    outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=3,
+                      content=original, scan=fake_scan)
+    assert not outcome.verified
+    assert outcome.log[0] == "The model's reply had no usable permissions plan in it."

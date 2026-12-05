@@ -3,6 +3,7 @@ import shutil
 import pytest
 
 from ci_xray.bench import CASES, Result, case_problems, distinct, summary
+from ci_xray.codefix import apply_plan, parse_plan
 from ci_xray.models import Finding, Severity
 from ci_xray.verify import verify
 
@@ -46,3 +47,25 @@ def test_every_case_has_a_problem_and_its_reference_fix_verifies() -> None:
         outcome = verify(p.file_path, p.content, reference, p.category, p.line)
         assert outcome.verified, (p.case, p.category, outcome.log)
         assert p.messages, p.case  # the scanners' own words go into the prompt
+
+
+PLANS = {  # what a good model should answer for each permissions case
+    "lock-threads.yml": "permissions:\n  contents: read\njobs:\n  lock:\n    permissions:\n"
+                        "      issues: write\n      pull-requests: write\n",
+    "release-two-jobs.yml": "permissions:\n  contents: read\njobs:\n  publish:\n"
+                            "    permissions:\n      contents: write\n",
+    "write-all.yml": "permissions:\n  contents: read\n",
+}
+
+
+@needs_scanners
+def test_every_permissions_case_can_be_solved_with_a_plan() -> None:
+    problems = [p for p in case_problems() if p.category == "excessive-permissions"]
+    assert {p.case for p in problems} == set(PLANS)
+    for p in problems:
+        plan = parse_plan(PLANS[p.case])
+        assert plan is not None
+        fixed = apply_plan(p.content, plan)
+        assert fixed is not None
+        outcome = verify(p.file_path, p.content, fixed, p.category, p.line)
+        assert outcome.verified, (p.case, outcome.log)

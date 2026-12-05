@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import yaml
+
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 _KEY = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
@@ -376,3 +378,101 @@ def code_fix(category: str, content: str, line: int | None) -> tuple[str, str] |
         return None
     fixed = rule[0](content, line)
     return None if fixed is None or fixed == content else (fixed, rule[1])
+
+
+# --- Permissions: the model decides, code edits -------------------------------------
+# Rewriting a whole 300-line workflow took a small model minutes. For permissions the
+# model only has to decide who needs what, so it answers with a short plan:
+#   permissions: {contents: read}
+#   jobs: {publish: {permissions: {contents: write}}}
+# and the code below writes that plan into the file.
+
+_SCOPE = re.compile(r"^[a-z][a-z-]*$")
+Permissions = dict[str, str]
+
+
+def _valid_permissions(value: object) -> bool:
+    if value == {}:
+        return True
+    return isinstance(value, dict) and all(
+        isinstance(k, str) and _SCOPE.match(k) and v in ("read", "write", "none")
+        for k, v in value.items())
+
+
+@dataclass
+class Plan:
+    top: Permissions | None          # the workflow's permissions; None leaves them alone
+    jobs: dict[str, Permissions]     # job id -> its permissions
+
+
+def parse_plan(text: str) -> Plan | None:
+    """The model's permissions plan, if it's well-formed (and never write-all)."""
+    try:
+        plan = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(plan, dict) or not plan or set(plan) - {"permissions", "jobs"}:
+        return None
+    if "permissions" in plan and not _valid_permissions(plan["permissions"]):
+        return None
+    jobs = plan.get("jobs", {})
+    if not isinstance(jobs, dict) or not all(
+            isinstance(name, str) and isinstance(job, dict) and set(job) == {"permissions"}
+            and _valid_permissions(job["permissions"]) for name, job in jobs.items()):
+        return None
+    return Plan(plan.get("permissions"), {n: j["permissions"] for n, j in jobs.items()})
+
+
+def _render(perms: Permissions, indent: int) -> list[str]:
+    pad = " " * indent
+    if not perms:
+        return [f"{pad}permissions: {{}}"]
+    return [f"{pad}permissions:"] + [f"{pad}  {k}: {v}" for k, v in perms.items()]
+
+
+def apply_plan(content: str, plan: Plan) -> str | None:
+    """Write a permissions plan into the workflow, leaving everything else alone."""
+    lines = content.splitlines()
+    jobs_line = next((k for k, t in enumerate(lines) if re.match(r"^jobs:\s*(#.*)?$", t)), None)
+    if jobs_line is None:
+        return None
+    job_lines: dict[str, int] = {}
+    job_indent = -1
+    for k in range(jobs_line + 1, len(lines)):
+        if _blank(lines[k]):
+            continue
+        if _indent(lines[k]) == 0:
+            break
+        if job_indent < 0:
+            job_indent = _indent(lines[k])
+        m = re.match(r"^\s*([\w-]+):\s*(#.*)?$", lines[k])
+        if _indent(lines[k]) == job_indent and m:
+            job_lines[m.group(1)] = k
+
+    edits: list[tuple[int, int, list[str]]] = []  # replace lines[a:b] with new lines
+    for name, perms in plan.jobs.items():
+        if name not in job_lines:
+            return None  # the model invented a job
+        jl = job_lines[name]
+        end = _block_end(lines, jl, job_indent, len(lines) - 1)
+        child = next((_indent(lines[k]) for k in range(jl + 1, end + 1)
+                      if not _blank(lines[k])), job_indent + 2)
+        existing = next((k for k in range(jl + 1, end + 1)
+                         if _indent(lines[k]) == child and not _blank(lines[k])
+                         and re.match(r"^\s*permissions:", lines[k])), None)
+        new = _render(perms, child)
+        if existing is None:
+            edits.append((jl + 1, jl + 1, new))
+        else:
+            edits.append((existing, _block_end(lines, existing, child, end) + 1, new))
+    if plan.top is not None:
+        top = next((k for k, t in enumerate(lines[:jobs_line]) if re.match(r"^permissions:", t)),
+                   None)
+        if top is None:
+            edits.append((jobs_line, jobs_line, _render(plan.top, 0)))
+        else:
+            edits.append((top, _block_end(lines, top, 0, jobs_line - 1) + 1,
+                          _render(plan.top, 0)))
+    for a, b, new in sorted(edits, key=lambda e: e[0], reverse=True):
+        lines[a:b] = new
+    return "\n".join(lines) + ("\n" if content.endswith("\n") else "")

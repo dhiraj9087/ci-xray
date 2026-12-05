@@ -13,9 +13,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ci_xray.config import settings
-from ci_xray.db import Repository, Scan, ScanStatus, get_session
+from ci_xray.db import FixStatus, FixSuggestion, Repository, Scan, ScanStatus, get_session
 from ci_xray.fetch import parse_repo
-from ci_xray.jobs import request_scan
+from ci_xray.jobs import request_fix, request_scan
 from ci_xray.render import badge_svg, card_png
 from ci_xray.score import RULESET_VERSION
 from ci_xray.web import router as web_router
@@ -180,6 +180,71 @@ def get_badge(owner: str, name: str, session: SessionDep) -> Response:
         pass
     return Response(badge_svg(grade, points), media_type="image/svg+xml",
                     headers={"Cache-Control": "public, max-age=3600"})
+
+
+class FixCreated(BaseModel):
+    fix_id: uuid.UUID
+    created: bool
+
+
+class FixOut(BaseModel):
+    fix_id: uuid.UUID
+    finding_id: int
+    status: FixStatus
+    source: str | None = Field(description='"rule" (built-in code) or "model" (AI)')
+    model: str
+    diff: str | None = Field(description="Unified diff; only set once verified")
+    explanation: str | None
+    log: list[str] = Field(description="Why the fix passed or was rejected")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def _load_fix(session: Session, fix_id: uuid.UUID) -> FixSuggestion:
+    found = session.get(FixSuggestion, fix_id)
+    if found is None:
+        raise HTTPException(404, "fix not found")
+    return found
+
+
+@app.post("/api/v1/findings/{finding_id}/fix", status_code=202, response_model=FixCreated)
+def create_fix(finding_id: int, response: Response) -> FixCreated:
+    """Ask for a fix. Fixes run as background jobs: poll GET /api/v1/fixes/{fix_id}.
+    Only some kinds of problem get one; the rest need a person to decide (422)."""
+    try:
+        fix_id, created = request_fix(finding_id)
+    except LookupError as e:
+        raise HTTPException(404, "finding not found") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if not created:
+        response.status_code = 200
+    return FixCreated(fix_id=fix_id, created=created)
+
+
+@app.get("/api/v1/fixes/{fix_id}.patch", response_class=Response,
+         responses={200: {"content": {"text/plain": {}}}})
+def get_patch(fix_id: uuid.UUID, session: SessionDep) -> Response:
+    """The verified fix as a patch file: apply it with `git apply`.
+    (Declared before GET /api/v1/fixes/{fix_id}, which would otherwise match first.)"""
+    fix = _load_fix(session, fix_id)
+    if fix.status is not FixStatus.verified or not fix.diff:
+        raise HTTPException(409, f"fix is {fix.status.value}")
+    name = fix.finding.file_path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    return Response(fix.diff, media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="ci-xray-{name}.patch"'})
+
+
+@app.get("/api/v1/fixes/{fix_id}", response_model=FixOut)
+def get_fix(fix_id: uuid.UUID, session: SessionDep) -> FixOut:
+    """A fix's status. The diff is only shown once the re-scan has verified it."""
+    fix = _load_fix(session, fix_id)
+    verified = fix.status is FixStatus.verified
+    return FixOut(fix_id=fix.id, finding_id=fix.finding_id, status=fix.status,
+                  source=fix.source, model=fix.model, diff=fix.diff if verified else None,
+                  explanation=fix.explanation if verified else None,
+                  log=(fix.log or "").splitlines(), created_at=fix.created_at,
+                  finished_at=fix.finished_at)
 
 
 @app.get("/healthz")

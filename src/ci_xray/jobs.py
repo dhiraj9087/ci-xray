@@ -157,6 +157,7 @@ def request_fix(finding_id: int, enqueue: bool = True) -> tuple[uuid.UUID, bool]
 def save_fix(fix: FixSuggestion, outcome: Outcome) -> None:
     fix.status = FixStatus.verified if outcome.verified else FixStatus.rejected
     fix.diff = outcome.diff or None
+    fix.source = outcome.by if outcome.verified else None
     fix.explanation = outcome.explanation or None
     fix.log = "\n".join(outcome.log) or None
 
@@ -187,8 +188,8 @@ def run_fix(fix_id: uuid.UUID, model: FixModel | None = None) -> None:
                 FixSuggestion.status.in_([FixStatus.verified, FixStatus.rejected]),
             ).limit(1))
             if earlier:  # same problem in an identical file: reuse, don't ask again
-                fix.status, fix.diff, fix.explanation = (earlier.status, earlier.diff,
-                                                         earlier.explanation)
+                fix.status, fix.diff, fix.explanation, fix.source = (
+                    earlier.status, earlier.diff, earlier.explanation, earlier.source)
                 fix.log = f"{earlier.log}\n(Reused an identical earlier answer.)"
             else:
                 save_fix(fix, suggest(model or fix_model(), category=finding.category,

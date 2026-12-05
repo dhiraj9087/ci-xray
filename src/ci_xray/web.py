@@ -9,15 +9,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ci_xray.config import settings
-from ci_xray.db import FindingRow, Scan, ScanStatus, get_session
+from ci_xray.db import FindingRow, FixStatus, FixSuggestion, Scan, ScanStatus, get_session
 from ci_xray.explain import Explanation, explain
 from ci_xray.fetch import parse_repo
-from ci_xray.jobs import request_scan
+from ci_xray.fixes import FIXABLE, PROMPT_VERSION
+from ci_xray.jobs import fix_model, request_fix, request_scan
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.globals["fixable"] = FIXABLE
 router = APIRouter(include_in_schema=False)
 ORDER = ["critical", "high", "medium", "low", "info"]
 SHOWN_ROWS = 20  # serious rows shown per card before "Show N more"
@@ -121,7 +124,75 @@ def report_page(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Re
     return templates.TemplateResponse(request, "scan.html", {
         "scan": scan, "repo": f"{scan.repository.owner}/{scan.repository.name}",
         "groups": groups, "lint": lint, "counts": counts, "shown": SHOWN_ROWS,
-        "base": settings.public_url.rstrip("/")})
+        "base": settings.public_url.rstrip("/"), "fixes": _fixes_for(session, scan)})
+
+
+def _fixes_for(session: Session, scan: Scan) -> dict[int, "FixView"]:
+    """Fixes already asked for on this report, so they show without another click."""
+    ids = [f.id for f in scan.findings if f.category in FIXABLE]
+    if not ids:
+        return {}
+    rows = session.scalars(select(FixSuggestion).where(
+        FixSuggestion.finding_id.in_(ids), FixSuggestion.model == fix_model().name,
+        FixSuggestion.prompt_version == PROMPT_VERSION))
+    return {fix.finding_id: FixView.of(fix) for fix in rows}
+
+
+@dataclass
+class DiffLine:
+    kind: str   # add, del, hunk, file or ""
+    text: str
+
+
+def diff_lines(diff: str) -> list[DiffLine]:
+    def kind(line: str) -> str:
+        if line.startswith(("+++", "---")):
+            return "file"
+        return {"+": "add", "-": "del", "@": "hunk"}.get(line[:1], "")
+    return [DiffLine(kind(t), t) for t in diff.splitlines()]
+
+
+@dataclass
+class FixView:
+    fix: FixSuggestion
+    lines: list[DiffLine]   # the diff, only once verified
+    log: list[str]
+
+    @classmethod
+    def of(cls, fix: FixSuggestion) -> "FixView":
+        verified = fix.status is FixStatus.verified
+        return cls(fix, diff_lines(fix.diff or "") if verified else [],
+                   (fix.log or "").splitlines())
+
+
+def _fix_fragment(request: Request, fix: FixSuggestion) -> Response:
+    view = FixView.of(fix)
+    return templates.TemplateResponse(request, "_fix.html", {
+        "fix": view.fix, "lines": view.lines, "log": view.log})
+
+
+@router.post("/f/{finding_id}/fix", response_class=HTMLResponse)
+def ask_for_fix(request: Request, finding_id: int, session: SessionDep) -> Response:
+    """The "Suggest a fix" button: queue the fix and show its progress in place."""
+    try:
+        fix_id, _ = request_fix(finding_id)
+    except LookupError as e:
+        raise HTTPException(404, "finding not found") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    fix = session.get(FixSuggestion, fix_id)
+    if fix is None:
+        raise HTTPException(404, "fix not found")
+    return _fix_fragment(request, fix)
+
+
+@router.get("/x/{fix_id}", response_class=HTMLResponse)
+def fix_fragment(request: Request, fix_id: uuid.UUID, session: SessionDep) -> Response:
+    """Polled by htmx while a fix is being made."""
+    fix = session.get(FixSuggestion, fix_id)
+    if fix is None:
+        raise HTTPException(404, "fix not found")
+    return _fix_fragment(request, fix)
 
 
 @router.get("/r/{scan_id}/status", response_class=HTMLResponse)

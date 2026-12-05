@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from ci_xray.codefix import code_fix, find_step
+from ci_xray.codefix import apply_plan, code_fix, find_step, parse_plan
 from ci_xray.config import settings
 from ci_xray.explain import explain
 from ci_xray.fixes import (
@@ -23,6 +23,8 @@ from ci_xray.fixes import (
     MAX_CHANGED_LINES,
     MAX_FILE_BYTES,
     MODEL_HINTS,
+    PLAN_CATEGORIES,
+    PLAN_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
     FixModel,
     build_prompt,
@@ -217,13 +219,20 @@ def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
     prompt = build_prompt(problem=text.name, why=text.why,
                           how=MODEL_HINTS.get(category, text.fix), file_path=file_path,
                           line=line, content=content, messages=messages)
+    plan_mode = category in PLAN_CATEGORIES
+    system = PLAN_SYSTEM_PROMPT if plan_mode else SYSTEM_PROMPT
     outcome = Outcome(False)
     for attempt in range(1, attempts + 1):
         note = retry_note(outcome.log, outcome.diff) if attempt > 1 else ""
-        fixed, explanation = parse_reply(model.complete(SYSTEM_PROMPT, prompt + note))
+        block, explanation = parse_reply(model.complete(system, prompt + note))
+        fixed = block
+        if block is not None and plan_mode:
+            plan = parse_plan(block)
+            fixed = apply_plan(content, plan) if plan is not None else None
         if fixed is None:
+            what = "usable permissions plan" if plan_mode else "corrected file"
             outcome = Outcome(False, explanation=explanation,
-                              log=["The model's reply had no corrected file in it."])
+                              log=[f"The model's reply had no {what} in it."])
         else:
             outcome = verify(file_path, content, fixed, category, line, scan)
             outcome.explanation = explanation

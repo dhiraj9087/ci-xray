@@ -150,6 +150,7 @@ class FixSuggestion(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     file_hash: Mapped[str | None] = mapped_column(String(64))
     diff: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(10))  # who wrote it: "rule" or "model"
     explanation: Mapped[str | None] = mapped_column(Text)
     log: Mapped[str | None] = mapped_column(Text)        # why it passed or was rejected
     error: Mapped[str | None] = mapped_column(Text)

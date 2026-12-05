@@ -1,0 +1,23 @@
+{% set state = fix.status.value %}
+<div class="fix fix-{{ state }}"
+     {% if state in ("queued", "running") %}hx-get="/x/{{ fix.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if state in ("queued", "running") %}
+    <p class="pending"><span class="dot"></span>Working on a fix… a rule takes seconds, the AI model up to a few minutes.</p>
+  {% elif state == "verified" %}
+    <p class="fix-head"><strong>Verified fix</strong>
+      {% if fix.source == "rule" %}· written by a built-in rule{% else %}· suggested by AI ({{ fix.model }}){% endif %}
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    {% if fix.explanation %}<p>{{ fix.explanation }}</p>{% endif %}
+    <pre class="diff"><code>{% for l in lines %}<span class="{{ l.kind }}">{{ l.text or " " }}</span>{% endfor %}</code></pre>
+    <p class="meta">Review it before applying. <a href="/api/v1/fixes/{{ fix.id }}.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  {% elif state == "rejected" %}
+    <p class="fix-head"><strong>No safe fix found.</strong> Every suggestion is re-scanned, and this one didn't pass:</p>
+    <ul class="meta">{% for line in log %}<li>{{ line }}</li>{% endfor %}</ul>
+    <p class="meta">The "How to fix" advice above still applies.</p>
+  {% else %}
+    <p class="fix-head"><strong>Something went wrong</strong> while making this fix.</p>
+    <button class="small" hx-post="/f/{{ fix.finding_id }}/fix" hx-target="#fix-{{ fix.finding_id }}"
+            hx-swap="innerHTML" hx-disabled-elt="this">Try again</button>
+  {% endif %}
+</div>

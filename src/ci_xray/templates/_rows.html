@@ -7,6 +7,14 @@
         {%- if r.count > 1 %} <span class="n">×{{ r.count }}</span>{% endif %}
         {%- if r.note %}<div class="note">{{ r.note }}</div>{% endif %}</td>
     <td class="by">{% for s in r.scanners %}<span class="chip">{{ s }}</span>{% endfor %}</td>
+    <td class="act">{% if f.category in fixable and f.id not in fixes %}
+      <button class="small" hx-post="/f/{{ f.id }}/fix" hx-target="#fix-{{ f.id }}"
+              hx-swap="innerHTML" hx-disabled-elt="this">Suggest a fix</button>{% endif %}</td>
   </tr>
+  {% if f.category in fixable %}
+  <tr class="fixrow"><td colspan="4" id="fix-{{ f.id }}">
+    {%- if f.id in fixes %}{% with fix=fixes[f.id].fix, lines=fixes[f.id].lines, log=fixes[f.id].log %}{% include "_fix.html" %}{% endwith %}{% endif -%}
+  </td></tr>
+  {% endif %}
   {% endfor %}
 </table>

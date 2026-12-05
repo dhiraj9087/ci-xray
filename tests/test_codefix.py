@@ -1,6 +1,6 @@
 import pytest
 
-from ci_xray.codefix import code_fix, env_name, find_step
+from ci_xray.codefix import apply_plan, code_fix, env_name, find_step, parse_plan
 
 
 def fix(category: str, workflow: str, line: int) -> str | None:
@@ -179,3 +179,78 @@ def test_defaults_choosing_powershell_are_respected() -> None:
         '      - run: echo "${{ github.head_ref }}"\n')
     assert fix("template-injection", wf, 10) is None
 
+
+
+PERMS = """name: release
+on: push
+permissions:
+  contents: write  # needed by publish
+  issues: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create v1
+"""
+
+
+def test_a_permissions_plan_is_written_into_the_file() -> None:
+    plan = parse_plan("permissions:\n  contents: read\njobs:\n  publish:\n    permissions:\n"
+                      "      contents: write\n")
+    assert plan is not None
+    assert apply_plan(PERMS, plan) == """name: release
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+  publish:
+    permissions:
+      contents: write
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release create v1
+"""
+
+
+def test_a_job_permissions_block_is_replaced_and_write_all_is_never_accepted() -> None:
+    wf = PERMS.replace("  publish:\n", "  publish:\n    permissions: write-all\n")
+    plan = parse_plan("jobs:\n  publish:\n    permissions:\n      contents: write\n")
+    assert plan is not None and plan.top is None
+    fixed = apply_plan(wf, plan)
+    assert fixed is not None and "write-all" not in fixed
+    assert "  publish:\n    permissions:\n      contents: write\n    needs: test" in fixed
+    assert fixed.startswith(PERMS[:PERMS.index("jobs:")])  # top level left alone
+    assert parse_plan("permissions: write-all\n") is None
+
+
+@pytest.mark.parametrize("reply", [
+    "name: whole file\non: push\n",                       # rewrote the file instead
+    "permissions:\n  contents: maybe\n",                  # not read/write/none
+    "jobs:\n  publish:\n    runs-on: ubuntu-latest\n",    # more than permissions
+    "- just\n- a list\n",
+])
+def test_plans_in_the_wrong_shape_are_refused(reply: str) -> None:
+    assert parse_plan(reply) is None
+
+
+def test_a_plan_naming_a_job_that_does_not_exist_is_refused() -> None:
+    plan = parse_plan("jobs:\n  deploy:\n    permissions:\n      contents: write\n")
+    assert plan is not None and apply_plan(PERMS, plan) is None
+
+
+def test_missing_top_level_permissions_are_added_above_jobs() -> None:
+    wf = PERMS.replace("permissions:\n  contents: write  # needed by publish\n  issues: write\n",
+                       "")
+    plan = parse_plan("permissions: {}\n")
+    assert plan is not None
+    assert apply_plan(wf, plan) == wf.replace("jobs:\n", "permissions: {}\njobs:\n")
