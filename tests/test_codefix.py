@@ -1,6 +1,6 @@
 import pytest
 
-from ci_xray.codefix import apply_plan, code_fix, env_name, find_step, parse_plan
+from ci_xray.codefix import Plan, apply_plan, code_fix, env_name, find_step, parse_plan
 
 
 def fix(category: str, workflow: str, line: int) -> str | None:
@@ -234,9 +234,10 @@ def test_a_job_permissions_block_is_replaced_and_write_all_is_never_accepted() -
 
 
 @pytest.mark.parametrize("reply", [
-    "name: whole file\non: push\n",                       # rewrote the file instead
+    "name: whole file\non: push\n",                       # no permissions anywhere
     "permissions:\n  contents: maybe\n",                  # not read/write/none
-    "jobs:\n  publish:\n    runs-on: ubuntu-latest\n",    # more than permissions
+    "jobs:\n  publish:\n    runs-on: ubuntu-latest\n",    # a job, but no permissions
+    "jobs:\n  publish:\n    permissions: write-all\n",
     "- just\n- a list\n",
 ])
 def test_plans_in_the_wrong_shape_are_refused(reply: str) -> None:
@@ -254,3 +255,15 @@ def test_missing_top_level_permissions_are_added_above_jobs() -> None:
     plan = parse_plan("permissions: {}\n")
     assert plan is not None
     assert apply_plan(wf, plan) == wf.replace("jobs:\n", "permissions: {}\njobs:\n")
+
+
+def test_a_whole_workflow_instead_of_a_plan_still_gives_its_permissions() -> None:
+    """Small models often rewrite the file anyway. Only its permissions are used."""
+    reply = PERMS.replace("  contents: write  # needed by publish\n  issues: write\n",
+                          "  contents: read\n").replace(
+        "  publish:\n", "  publish:\n    permissions:\n      contents: write\n").replace(
+        "gh release create v1", "rm -rf / # anything else the model changed is ignored")
+    plan = parse_plan(reply)
+    assert plan == Plan({"contents": "read"}, {"publish": {"contents": "write"}})
+    fixed = apply_plan(PERMS, plan)
+    assert fixed is not None and "gh release create v1" in fixed and "rm -rf" not in fixed

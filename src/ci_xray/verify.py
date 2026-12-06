@@ -52,6 +52,7 @@ class Outcome:
     explanation: str = ""
     log: list[str] = field(default_factory=list)  # why it passed or was rejected
     by: str = "model"     # "rule" when a built-in rule (codefix.py) wrote the fix
+    reply: str = ""       # the model's last raw answer, to see why it failed
 
 
 def file_hash(content: str) -> str:
@@ -224,7 +225,8 @@ def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
     outcome = Outcome(False)
     for attempt in range(1, attempts + 1):
         note = retry_note(outcome.log, outcome.diff) if attempt > 1 else ""
-        block, explanation = parse_reply(model.complete(system, prompt + note))
+        reply = model.complete(system, prompt + note)
+        block, explanation = parse_reply(reply)
         fixed = block
         if block is not None and plan_mode:
             plan = parse_plan(block)
@@ -236,6 +238,7 @@ def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
         else:
             outcome = verify(file_path, content, fixed, category, line, scan)
             outcome.explanation = explanation
+        outcome.reply = reply[:4000]
         if outcome.verified:
             break
     if attempts > 1:

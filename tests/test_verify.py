@@ -240,10 +240,19 @@ def test_permissions_come_back_as_a_short_plan_not_a_whole_file() -> None:
     assert "Do not rewrite the" in model.prompts[0]
 
 
-def test_a_whole_file_instead_of_a_plan_is_rejected() -> None:
+def test_a_whole_file_instead_of_a_plan_still_works() -> None:
     original = ORIGINAL.replace("permissions:\n  contents: read\n", "permissions: write-all\n")
-    model = ScriptedModel(f"```yaml\n{ORIGINAL}```", f"```yaml\n{ORIGINAL}```")
+    model = ScriptedModel(f"```yaml\n{ORIGINAL}```")  # rewrote the file; only its permissions count
+    outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=3,
+                      content=original, scan=fake_scan)
+    assert outcome.verified, outcome.log
+
+
+def test_a_reply_without_permissions_is_rejected_and_kept_for_diagnosis() -> None:
+    original = ORIGINAL.replace("permissions:\n  contents: read\n", "permissions: write-all\n")
+    model = ScriptedModel("```yaml\nname: x\n```", "I am not sure.")
     outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=3,
                       content=original, scan=fake_scan)
     assert not outcome.verified
     assert outcome.log[0] == "The model's reply had no usable permissions plan in it."
+    assert outcome.reply == "I am not sure."

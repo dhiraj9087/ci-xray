@@ -43,6 +43,7 @@ class Result:
     error: str = ""
     diff: str = ""       # what the model proposed, to see why it failed
     by: str = ""         # "rule" or "model": who wrote the fix that passed
+    reply: str = ""      # the model's raw answer (local file only)
 
 
 def distinct(findings: Iterable[Finding]) -> list[Finding]:
@@ -76,7 +77,7 @@ def run(model: FixModel, problems: Sequence[Problem], scan: ScanFn = scan_folder
                         content=p.content, messages=p.messages, scan=scan)
             r = Result(p.case, p.category, p.line, o.verified,
                        round(time.monotonic() - start, 1), o.log, diff=o.diff,
-                       by=o.by if o.verified else "")
+                       by=o.by if o.verified else "", reply=o.reply)
         except Exception as e:  # model timed out, scanner broke: record it, keep going
             r = Result(p.case, p.category, p.line, False, round(time.monotonic() - start, 1),
                        [], f"{type(e).__name__}: {e}",

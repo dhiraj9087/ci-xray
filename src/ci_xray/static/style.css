@@ -48,13 +48,15 @@ pre { background:#f3f4f6; padding:10px 12px; border-radius:8px; overflow-x:auto;
 td.act { white-space:nowrap; text-align:right; width:1%; }
 button.small { padding:5px 10px; font-size:13px; border-radius:6px; background:var(--accent); }
 button.small[disabled] { opacity:.5; cursor:wait; }
-tr.fixrow td { border-top:0; padding:0 6px; }
+tr.fixrow td { border-top:0; padding:0 6px; max-width:0; }  /* max-width:0: a wide diff scrolls instead of stretching the table */
 tr.fixrow td:empty { display:none; }
 .fix { border-left:3px solid var(--line); padding:4px 0 8px 12px; margin:4px 0 10px; font-size:14px; }
 .fix .pending { font-size:14px; }
 .fix-verified { border-color:var(--ok); } .fix-rejected { border-color:var(--medium); } .fix-failed { border-color:var(--critical); }
 .fix-head { margin:6px 0; }
 .fix ul { margin:4px 0; padding-left:20px; }
-pre.diff span { display:block; white-space:pre; }
+.diffbox { overflow-x:auto; }
+pre.diff { overflow:visible; margin:0; }
+pre.diff span { display:inline-block; min-width:100%; }
 pre.diff .add { background:#e6f4ea; color:#1e4620; } pre.diff .del { background:#fce8e6; color:#6b1a14; }
 pre.diff .hunk { color:var(--accent); } pre.diff .file { color:var(--muted); }

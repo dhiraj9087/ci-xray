@@ -406,21 +406,33 @@ class Plan:
 
 
 def parse_plan(text: str) -> Plan | None:
-    """The model's permissions plan, if it's well-formed (and never write-all)."""
+    """The permissions plan in the model's reply, or None. Never accepts write-all.
+
+    Small models often answer with the whole workflow instead of the short plan they
+    were asked for. That still contains the plan: the permissions at the top and on
+    each job. Everything else in the reply is ignored, never copied into the file."""
     try:
-        plan = yaml.safe_load(text)
+        reply = yaml.safe_load(text)
     except yaml.YAMLError:
         return None
-    if not isinstance(plan, dict) or not plan or set(plan) - {"permissions", "jobs"}:
+    if not isinstance(reply, dict):
         return None
-    if "permissions" in plan and not _valid_permissions(plan["permissions"]):
+    top = reply.get("permissions")
+    if top is not None and not _valid_permissions(top):
         return None
-    jobs = plan.get("jobs", {})
-    if not isinstance(jobs, dict) or not all(
-            isinstance(name, str) and isinstance(job, dict) and set(job) == {"permissions"}
-            and _valid_permissions(job["permissions"]) for name, job in jobs.items()):
+    jobs: dict[str, Permissions] = {}
+    raw_jobs = reply.get("jobs") or {}
+    if not isinstance(raw_jobs, dict):
         return None
-    return Plan(plan.get("permissions"), {n: j["permissions"] for n, j in jobs.items()})
+    for name, job in raw_jobs.items():
+        if not isinstance(name, str) or not isinstance(job, dict) or "permissions" not in job:
+            continue
+        if not _valid_permissions(job["permissions"]):
+            return None
+        jobs[name] = job["permissions"]
+    if top is None and not jobs:
+        return None
+    return Plan(top, jobs)
 
 
 def _render(perms: Permissions, indent: int) -> list[str]:

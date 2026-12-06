@@ -1,4 +1,5 @@
 """Server-rendered pages: submit a repo, watch the scan, read the report."""
+import hashlib
 import subprocess
 import uuid
 from collections import Counter
@@ -21,6 +22,9 @@ from ci_xray.jobs import fix_model, request_fix, request_scan
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["fixable"] = FIXABLE
+# Changes whenever style.css does, so browsers fetch the new file instead of a stale copy.
+templates.env.globals["asset_v"] = hashlib.sha256(
+    (Path(__file__).parent / "static" / "style.css").read_bytes()).hexdigest()[:10]
 router = APIRouter(include_in_schema=False)
 ORDER = ["critical", "high", "medium", "low", "info"]
 SHOWN_ROWS = 20  # serious rows shown per card before "Show N more"

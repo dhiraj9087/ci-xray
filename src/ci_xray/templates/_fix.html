@@ -8,7 +8,8 @@
       {% if fix.source == "rule" %}· written by a built-in rule{% else %}· suggested by AI ({{ fix.model }}){% endif %}
       · re-scanned: the problem is gone and nothing new appeared.</p>
     {% if fix.explanation %}<p>{{ fix.explanation }}</p>{% endif %}
-    <pre class="diff"><code>{% for l in lines %}<span class="{{ l.kind }}">{{ l.text or " " }}</span>{% endfor %}</code></pre>
+    <div class="diffbox"><pre class="diff"><code>{% for l in lines %}<span class="{{ l.kind }}">{{ l.text }}</span>
+{% endfor %}</code></pre></div>
     <p class="meta">Review it before applying. <a href="/api/v1/fixes/{{ fix.id }}.patch">Download the patch</a>
       and run <code>git apply</code> on it.</p>
   {% elif state == "rejected" %}
