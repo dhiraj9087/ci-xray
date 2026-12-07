@@ -15,7 +15,14 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from ci_xray.codefix import apply_plan, code_fix, find_step, parse_plan
+from ci_xray.codefix import (
+    apply_plan,
+    code_fix,
+    describe_jobs,
+    find_step,
+    parse_plan,
+    write_scopes,
+)
 from ci_xray.config import settings
 from ci_xray.explain import explain
 from ci_xray.fixes import (
@@ -152,6 +159,15 @@ def _check(file_path: str, original: str, fixed: str, category: str, line: int |
         return Outcome(False, diff, log=[f"The fixed file is not valid YAML: {e}"[:300]])
     if not isinstance(parsed, dict):
         return Outcome(False, diff, log=["The fixed file is not a workflow."])
+    if category == "excessive-permissions":
+        # Scanners only see that permissions got smaller, not whether a job still has
+        # what it needs. A write scope may move to the job that uses it, never vanish.
+        had, has = write_scopes(original), write_scopes(fixed)
+        lost = sorted(had - has) if had is not None and has is not None else []
+        if lost:
+            return Outcome(False, diff, log=[
+                "The fix takes away write access the workflow uses: " + ", ".join(lost)
+                + ". Give it to the job that needs it instead of removing it."])
 
     before, after = reports(file_path, original, scan), reports(file_path, fixed, scan)
     name = explain(category).name
@@ -217,8 +233,10 @@ def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
         first = ["The built-in rule's fix didn't pass (" + " ".join(outcome.log)
                  + "), so the model got a try."]
     text = explain(category)
-    prompt = build_prompt(problem=text.name, why=text.why,
-                          how=MODEL_HINTS.get(category, text.fix), file_path=file_path,
+    how = MODEL_HINTS.get(category, text.fix)
+    if category in PLAN_CATEGORIES and (jobs := describe_jobs(content)):
+        how += "\n\n" + jobs
+    prompt = build_prompt(problem=text.name, why=text.why, how=how, file_path=file_path,
                           line=line, content=content, messages=messages)
     plan_mode = category in PLAN_CATEGORIES
     system = PLAN_SYSTEM_PROMPT if plan_mode else SYSTEM_PROMPT

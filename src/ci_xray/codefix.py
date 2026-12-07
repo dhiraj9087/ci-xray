@@ -488,3 +488,49 @@ def apply_plan(content: str, plan: Plan) -> str | None:
     for a, b, new in sorted(edits, key=lambda e: e[0], reverse=True):
         lines[a:b] = new
     return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
+
+
+def write_scopes(content: str) -> set[str] | None:
+    """Every scope some job can write with, after top-level permissions are inherited.
+    None when write-all is used anywhere, since then nobody can tell what's needed."""
+    try:
+        wf = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return set()
+    if not isinstance(wf, dict):
+        return set()
+    top = wf.get("permissions")
+    jobs = [j for j in (wf.get("jobs") or {}).values() if isinstance(j, dict)]
+    if "write-all" in [top] + [j.get("permissions") for j in jobs]:
+        return None
+    scopes: set[str] = set()
+    for perms in [j.get("permissions", top) for j in jobs] or [top]:
+        if isinstance(perms, dict):
+            scopes |= {k for k, v in perms.items() if v == "write"}
+    return scopes
+
+
+def describe_jobs(content: str) -> str:
+    """A short summary for the prompt: each job id, what it uses, its permissions.
+    Small models choose much better from a list than from a 300-line file."""
+    try:
+        wf = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return ""
+    if not isinstance(wf, dict) or not isinstance(wf.get("jobs"), dict):
+        return ""
+    lines = [f"Top-level permissions now: {wf.get('permissions', 'not set')}",
+             "Jobs in this file (use these ids exactly):"]
+    for name, job in wf["jobs"].items():
+        if not isinstance(job, dict):
+            continue
+        steps = [s for s in job.get("steps") or [] if isinstance(s, dict)]
+        uses = sorted({str(s["uses"]).split("@")[0] for s in steps if "uses" in s})
+        runs = [str(s["run"]).strip().splitlines()[0][:60] for s in steps if "run" in s][:3]
+        what = "; ".join(filter(None, [
+            f"uses {', '.join(uses[:5])}" if uses else "",
+            f"runs {' | '.join(runs)}" if runs else "",
+            f"calls {job['uses']}" if "uses" in job else ""]))
+        lines.append(f"- {name}: {what or 'no steps'}; permissions now: "
+                     f"{job.get('permissions', 'inherits top-level')}")
+    return "\n".join(lines)

@@ -256,3 +256,30 @@ def test_a_reply_without_permissions_is_rejected_and_kept_for_diagnosis() -> Non
     assert not outcome.verified
     assert outcome.log[0] == "The model's reply had no usable permissions plan in it."
     assert outcome.reply == "I am not sure."
+
+
+LOCK = """name: lock
+on:
+  schedule:
+    - cron: '0 1 * * *'
+permissions:
+  issues: write
+  pull-requests: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dessant/lock-threads@v5
+"""
+
+
+def test_a_plan_that_drops_needed_write_access_is_rejected() -> None:
+    """What qwen2.5-coder:3b answered on 6 Dec: scanners were happy, the job would fail."""
+    model = ScriptedModel(
+        "```yaml\npermissions:\n  contents: read\njobs:\n  lock:\n    permissions:\n"
+        "      contents: write\n```", "```yaml\npermissions:\n  contents: read\n```")
+    outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=6,
+                      content=LOCK, scan=fake_scan)
+    assert not outcome.verified
+    assert "takes away write access the workflow uses: issues, pull-requests" in outcome.log[0]
+    assert "- lock: uses dessant/lock-threads" in model.prompts[0]  # it was told the jobs

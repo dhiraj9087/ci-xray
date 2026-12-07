@@ -17,7 +17,7 @@ MAX_FILE_BYTES = 30_000     # bigger workflows get no AI fix
 MAX_CHANGED_LINES = 40      # a "fix" that rewrites more than this is rejected
 # Part of the cache key for stored fixes: bump it whenever SYSTEM_PROMPT or
 # build_prompt changes, so old answers aren't reused for the new prompt.
-PROMPT_VERSION = "2026.12.6"
+PROMPT_VERSION = "2026.12.7"
 
 # Only problems with a clear, local, checkable fix. Others need a human: pinning an
 # action needs a real commit SHA (a model would invent one), and a risky trigger or a
@@ -48,7 +48,9 @@ jobs:
     permissions:
       contents: write
 The top-level permissions apply to every job: keep them minimal (usually contents: read).
-List a job under jobs: only if it needs more, and only the scopes it clearly needs:
+Every write permission the workflow has now must still be given to the job that uses
+it: move it, never just remove it. List a job under jobs: only if it needs more than the
+top level, and only the scopes it clearly needs:
 contents: write to push or create releases, issues: write or pull-requests: write to
 comment, label or lock, packages: write to publish packages, id-token: write for OIDC
 cloud logins. Use the job ids exactly as they appear in the file. Never use write-all.""",

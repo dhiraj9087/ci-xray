@@ -10,6 +10,9 @@
     {% if fix.explanation %}<p>{{ fix.explanation }}</p>{% endif %}
     <div class="diffbox"><pre class="diff"><code>{% for l in lines %}<span class="{{ l.kind }}">{{ l.text }}</span>
 {% endfor %}</code></pre></div>
+    {% if fix.finding.category == "excessive-permissions" %}<p class="meta">Every write
+      permission the workflow had is still given to some job, but only you know which job
+      really needs it: check before applying.</p>{% endif %}
     <p class="meta">Review it before applying. <a href="/api/v1/fixes/{{ fix.id }}.patch">Download the patch</a>
       and run <code>git apply</code> on it.</p>
   {% elif state == "rejected" %}

@@ -1,6 +1,15 @@
 import pytest
 
-from ci_xray.codefix import Plan, apply_plan, code_fix, env_name, find_step, parse_plan
+from ci_xray.codefix import (
+    Plan,
+    apply_plan,
+    code_fix,
+    describe_jobs,
+    env_name,
+    find_step,
+    parse_plan,
+    write_scopes,
+)
 
 
 def fix(category: str, workflow: str, line: int) -> str | None:
@@ -267,3 +276,19 @@ def test_a_whole_workflow_instead_of_a_plan_still_gives_its_permissions() -> Non
     assert plan == Plan({"contents": "read"}, {"publish": {"contents": "write"}})
     fixed = apply_plan(PERMS, plan)
     assert fixed is not None and "gh release create v1" in fixed and "rm -rf" not in fixed
+
+
+def test_write_scopes_follow_inheritance() -> None:
+    assert write_scopes(PERMS) == {"contents", "issues"}        # both jobs inherit the top
+    moved = PERMS.replace("  contents: write  # needed by publish\n  issues: write\n",
+                          "  contents: read\n").replace(
+        "  publish:\n", "  publish:\n    permissions:\n      contents: write\n")
+    assert write_scopes(moved) == {"contents"}                  # issues: write is gone
+    assert write_scopes("permissions: write-all\njobs:\n  a:\n    runs-on: x\n") is None
+
+
+def test_the_prompt_lists_jobs_and_what_they_do() -> None:
+    text = describe_jobs(PERMS)
+    assert "- test: runs make test; permissions now: inherits top-level" in text
+    assert "- publish: runs gh release create v1;" in text
+    assert "Top-level permissions now: {'contents': 'write', 'issues': 'write'}" in text
