@@ -361,7 +361,38 @@ def fix_script_injection(content: str, line: int) -> str | None:
     return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
 
 
+def push_down_permissions(content: str, line: int) -> str | None:
+    """Move workflow-level write permissions onto the jobs that inherit them.
+
+    Every job keeps exactly the access it had (job permissions replace the top level,
+    so each gets the full set), but write access is no longer handed to every job
+    that's added later. Never wrong, just not minimal: trimming is left to a person.
+    Only for problems in the top-level block; write-all is left alone."""
+    try:
+        wf = yaml.safe_load(content)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(wf, dict) or not isinstance(wf.get("jobs"), dict):
+        return None
+    top = wf.get("permissions")
+    if not isinstance(top, dict) or "write" not in top.values():
+        return None
+    lines = content.splitlines()
+    jobs_line = next((k for k, t in enumerate(lines) if re.match(r"^jobs:\s*(#.*)?$", t)), 0)
+    if line > jobs_line:
+        return None  # the problem is in a job's own permissions: that needs judgment
+    inheriting = {name: dict(top) for name, job in wf["jobs"].items()
+                  if isinstance(job, dict) and "permissions" not in job}
+    plan = Plan({k: v for k, v in top.items() if v != "write"}, inheriting)
+    return apply_plan(content, plan)
+
+
 RULES = {
+    "excessive-permissions": (push_down_permissions,
+                              "Moved the workflow-wide write permissions onto the jobs that "
+                              "use them. Each job keeps exactly the access it had, but new "
+                              "jobs no longer get write access by default. Remove any a job "
+                              "doesn't need."),
     "template-injection": (fix_script_injection,
                            "Moved each ${{ }} expression out of the script into an env: "
                            "variable on the same step, so the shell treats it as plain text."),

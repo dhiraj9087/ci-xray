@@ -292,3 +292,29 @@ def test_the_prompt_lists_jobs_and_what_they_do() -> None:
     assert "- test: runs make test; permissions now: inherits top-level" in text
     assert "- publish: runs gh release create v1;" in text
     assert "Top-level permissions now: {'contents': 'write', 'issues': 'write'}" in text
+
+
+def test_workflow_write_permissions_move_down_to_the_jobs_that_inherit_them() -> None:
+    wf = PERMS.replace("  publish:\n", "  publish:\n    permissions:\n      contents: write\n")
+    fixed = fix("excessive-permissions", wf, 4)
+    assert fixed is not None
+    assert "permissions: {}\njobs:\n  test:\n    permissions:\n      contents: write\n" \
+        "      issues: write\n    runs-on" in fixed  # test inherited both: it keeps both
+    assert fixed.count("contents: write") == 2   # publish already had its own: untouched
+    assert write_scopes(fixed) == write_scopes(wf)
+
+
+def test_read_scopes_stay_at_the_top() -> None:
+    wf = PERMS.replace("  issues: write\n", "  issues: read\n")
+    fixed = fix("excessive-permissions", wf, 4)
+    assert fixed is not None and fixed.startswith(
+        "name: release\non: push\npermissions:\n  issues: read\njobs:")
+
+
+@pytest.mark.parametrize(("workflow", "line"), [
+    (PERMS, 12),                                                         # inside a job
+    ("permissions: write-all\njobs:\n  a:\n    runs-on: x\n", 1),       # needs judgment
+    ("on: push\njobs:\n  a:\n    runs-on: x\n", 1),                     # nothing set at all
+])
+def test_permission_problems_needing_judgment_get_no_rule(workflow: str, line: int) -> None:
+    assert fix("excessive-permissions", workflow, line) is None

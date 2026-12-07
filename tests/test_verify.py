@@ -279,7 +279,7 @@ def test_a_plan_that_drops_needed_write_access_is_rejected() -> None:
         "```yaml\npermissions:\n  contents: read\njobs:\n  lock:\n    permissions:\n"
         "      contents: write\n```", "```yaml\npermissions:\n  contents: read\n```")
     outcome = suggest(model, category="excessive-permissions", file_path=FILE, line=6,
-                      content=LOCK, scan=fake_scan)
+                      content=LOCK, scan=fake_scan, rules=False)
     assert not outcome.verified
     assert "takes away write access the workflow uses: issues, pull-requests" in outcome.log[0]
     assert "- lock: uses dessant/lock-threads" in model.prompts[0]  # it was told the jobs
