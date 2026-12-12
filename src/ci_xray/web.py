@@ -1,5 +1,6 @@
 """Server-rendered pages: submit a repo, watch the scan, read the report."""
 import hashlib
+import html
 import subprocess
 import uuid
 from collections import Counter
@@ -13,12 +14,13 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ci_xray import ratelimit
 from ci_xray.config import settings
 from ci_xray.db import FindingRow, FixStatus, FixSuggestion, Scan, ScanStatus, get_session
 from ci_xray.explain import Explanation, explain
 from ci_xray.fetch import parse_repo
 from ci_xray.fixes import FIXABLE, PROMPT_VERSION
-from ci_xray.jobs import fix_model, request_fix, request_scan
+from ci_xray.jobs import fix_model_name, request_fix, request_scan
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["fixable"] = FIXABLE
@@ -102,7 +104,13 @@ def submit(request: Request, repo: Annotated[str, Form(max_length=200)],
            force: Annotated[bool, Form()] = False) -> Response:
     error = None
     try:
-        scan_id, _ = request_scan(*parse_repo(repo), force=force)
+        owner, name = parse_repo(repo)
+        ratelimit.scans(request)
+        scan_id, _ = request_scan(owner, name, force=force)
+    except ratelimit.Limited as e:
+        return templates.TemplateResponse(request, "index.html", {"error": e.message,
+                                          "repo": repo}, status_code=429,
+                                          headers={"Retry-After": str(e.retry_after)})
     except ValueError as e:
         error = str(e)
     except subprocess.CalledProcessError:
@@ -128,7 +136,12 @@ def report_page(request: Request, scan_id: uuid.UUID, session: SessionDep) -> Re
     return templates.TemplateResponse(request, "scan.html", {
         "scan": scan, "repo": f"{scan.repository.owner}/{scan.repository.name}",
         "groups": groups, "lint": lint, "counts": counts, "shown": SHOWN_ROWS,
-        "base": settings.public_url.rstrip("/"), "fixes": _fixes_for(session, scan)})
+        "base": base_url(request), "fixes": _fixes_for(session, scan)})
+
+
+def base_url(request: Request) -> str:
+    """Where this site lives, for share links: the setting, or the visitor's address."""
+    return (settings.public_url or str(request.base_url)).rstrip("/")
 
 
 def _fixes_for(session: Session, scan: Scan) -> dict[int, "FixView"]:
@@ -137,7 +150,7 @@ def _fixes_for(session: Session, scan: Scan) -> dict[int, "FixView"]:
     if not ids:
         return {}
     rows = session.scalars(select(FixSuggestion).where(
-        FixSuggestion.finding_id.in_(ids), FixSuggestion.model == fix_model().name,
+        FixSuggestion.finding_id.in_(ids), FixSuggestion.model == fix_model_name(),
         FixSuggestion.prompt_version == PROMPT_VERSION))
     return {fix.finding_id: FixView.of(fix) for fix in rows}
 
@@ -178,6 +191,11 @@ def _fix_fragment(request: Request, fix: FixSuggestion) -> Response:
 @router.post("/f/{finding_id}/fix", response_class=HTMLResponse)
 def ask_for_fix(request: Request, finding_id: int, session: SessionDep) -> Response:
     """The "Suggest a fix" button: queue the fix and show its progress in place."""
+    try:
+        ratelimit.fixes(request)
+    except ratelimit.Limited as e:
+        return HTMLResponse(f'<p class="meta">{html.escape(e.message)}</p>', status_code=429,
+                            headers={"Retry-After": str(e.retry_after)})
     try:
         fix_id, _ = request_fix(finding_id)
     except LookupError as e:

@@ -17,7 +17,7 @@ from ci_xray.db import (
     get_session,
 )
 from ci_xray.fixes import PROMPT_VERSION
-from ci_xray.jobs import fix_model
+from ci_xray.jobs import fix_model_name
 from ci_xray.models import Severity
 
 DIFF = """--- a/.github/workflows/ci.yml
@@ -55,7 +55,7 @@ def scan(session: Session) -> Scan:
 
 
 def add_fix(session: Session, finding_id: int, status: FixStatus, **kw: object) -> FixSuggestion:
-    fix = FixSuggestion(finding_id=finding_id, model=fix_model().name, status=status,
+    fix = FixSuggestion(finding_id=finding_id, model=fix_model_name(), status=status,
                         prompt_version=PROMPT_VERSION, fingerprint="x" * 64, **kw)
     session.add(fix)
     session.flush()

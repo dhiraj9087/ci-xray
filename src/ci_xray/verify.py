@@ -210,7 +210,7 @@ def _check(file_path: str, original: str, fixed: str, category: str, line: int |
 ATTEMPTS = 2  # a rejected answer gets one more try, with the reason it was rejected
 
 
-def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
+def suggest(model: FixModel | None, *, category: str, file_path: str, line: int | None,
             content: str, messages: Sequence[str] = (),
             scan: ScanFn = scan_folder, attempts: int = ATTEMPTS,
             rules: bool = True) -> Outcome:
@@ -231,7 +231,11 @@ def suggest(model: FixModel, *, category: str, file_path: str, line: int | None,
             outcome.log.append("Fixed by a built-in rule, not AI.")
             return outcome
         first = ["The built-in rule's fix didn't pass (" + " ".join(outcome.log)
-                 + "), so the model got a try."]
+                 + ")" + (", so the model got a try." if model else ".")]
+    if model is None:
+        return Outcome(False, log=first + [
+            "No built-in rule could fix this safely, and AI suggestions are switched off "
+            "on this server. The advice above still applies."])
     text = explain(category)
     how = MODEL_HINTS.get(category, text.fix)
     if category in PLAN_CATEGORIES and (jobs := describe_jobs(content)):

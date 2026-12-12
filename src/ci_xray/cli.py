@@ -20,6 +20,7 @@ from ci_xray.fetch import parse_repo, read_repo_file, sparse_clone
 from ci_xray.fixes import FIXABLE, PROMPT_VERSION
 from ci_xray.jobs import (
     fix_model,
+    fix_model_name,
     fix_queue,
     request_fix,
     request_scan,
@@ -164,16 +165,16 @@ def bench(
     problems = bench_mod.case_problems()
     if scan is not None:
         problems += _scan_problems(scan, limit)
-    model = fix_model()
-    typer.echo(f"{len(problems)} problems, model {model.name}, prompt {PROMPT_VERSION}\n")
+    model, name = fix_model(), fix_model_name()  # model is None with XRAY_AI_FIXES=false
+    typer.echo(f"{len(problems)} problems, model {name}, prompt {PROMPT_VERSION}\n")
     results = bench_mod.run(model, problems)
     summary = bench_mod.summary(results)
     typer.echo("\n" + json.dumps(summary, indent=2))
     out = Path("out/bench")
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
-    path = out / f"{model.name.replace('/', '_').replace(':', '-')}-{stamp}.json"
-    path.write_text(json.dumps({"model": model.name, "prompt_version": PROMPT_VERSION,
+    path = out / f"{name.replace('/', '_').replace(':', '-')}-{stamp}.json"
+    path.write_text(json.dumps({"model": name, "prompt_version": PROMPT_VERSION,
                                 "summary": summary, "results": bench_mod.as_json(results)},
                                indent=2))
     typer.echo(f"saved {path}")

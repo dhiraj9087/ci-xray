@@ -36,6 +36,14 @@ services:
     environment: &app-env
       XRAY_DATABASE_URL: postgresql+psycopg://xray:xray@postgres:5432/xray
       XRAY_REDIS_URL: redis://redis:6379/0
+      # Taken from .env, so the API and the worker (which reads .env itself) agree.
+      XRAY_AI_FIXES: ${XRAY_AI_FIXES:-true}
+      XRAY_FIX_MODEL: ${XRAY_FIX_MODEL:-qwen2.5-coder:3b}
+      XRAY_PUBLIC_URL: ${XRAY_PUBLIC_URL:-}
+      XRAY_BEHIND_CLOUDFLARE: ${XRAY_BEHIND_CLOUDFLARE:-false}
+      XRAY_SCANS_PER_HOUR: ${XRAY_SCANS_PER_HOUR:-10}
+      XRAY_FIXES_PER_HOUR: ${XRAY_FIXES_PER_HOUR:-30}
+      XRAY_MAX_QUEUED: ${XRAY_MAX_QUEUED:-20}
     depends_on:
       postgres:
         condition: service_healthy

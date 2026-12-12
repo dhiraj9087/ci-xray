@@ -67,7 +67,7 @@ def case_problems(cases: Path = CASES, scan: ScanFn = scan_folder) -> list[Probl
     return problems
 
 
-def run(model: FixModel, problems: Sequence[Problem], scan: ScanFn = scan_folder,
+def run(model: FixModel | None, problems: Sequence[Problem], scan: ScanFn = scan_folder,
         progress: bool = True) -> list[Result]:
     results = []
     for n, p in enumerate(problems, 1):

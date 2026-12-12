@@ -41,8 +41,15 @@ def fix_queue() -> Queue:
     return Queue("fixes", connection=Redis.from_url(settings.redis_url))
 
 
-def fix_model() -> FixModel:
-    return OllamaModel(settings.ollama_url, settings.fix_model)
+def fix_model() -> FixModel | None:
+    """The AI model for fixes the built-in rules can't make, or None when it's off."""
+    return OllamaModel(settings.ollama_url, settings.fix_model) if settings.ai_fixes else None
+
+
+def fix_model_name() -> str:
+    """Part of each fix's cache key: switching AI on or off gives fresh attempts."""
+    model = fix_model()
+    return model.name if model else "rules-only"
 
 
 def request_scan(owner: str, name: str, force: bool = False) -> tuple[uuid.UUID, bool]:
@@ -123,7 +130,7 @@ def run_scan(scan_id: uuid.UUID) -> None:
 def request_fix(finding_id: int, enqueue: bool = True) -> tuple[uuid.UUID, bool]:
     """Return (fix id, newly created?). Each finding gets one attempt per model and
     prompt version; a failed attempt (not a rejected one) is retried."""
-    model = fix_model().name
+    model = fix_model_name()
     try:
         with SessionLocal.begin() as s:
             finding = s.get(FindingRow, finding_id)

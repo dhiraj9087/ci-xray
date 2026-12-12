@@ -13,10 +13,20 @@ class Settings(BaseSettings):
     # locked-down container. Unset: scanners run directly on this machine (dev only).
     sandbox_image: str | None = None
     # The address people reach the site at; used in share links and link previews.
-    public_url: str = "http://localhost:8000"
-    # AI fixes. Ollama runs the model locally: no API key, no bill.
+    # Empty: use the address the visitor came in on (right behind a tunnel whose
+    # address changes each time it starts).
+    public_url: str = ""
+    # AI fixes. Ollama runs the model locally: no API key, no bill. With ai_fixes off,
+    # only the built-in rules (codefix.py) make fixes: use that on a public site.
+    ai_fixes: bool = True
     ollama_url: str = "http://127.0.0.1:11434"
     fix_model: str = "qwen2.5-coder:7b"
+    # Public-site protection. behind_cloudflare: trust the CF-Connecting-IP header for
+    # the visitor's address. Only turn it on when Cloudflare is the only way in.
+    behind_cloudflare: bool = False
+    scans_per_hour: int = 10      # per visitor
+    fixes_per_hour: int = 30      # per visitor
+    max_queued: int = 20          # jobs waiting, for everyone together
     # Scratch space for clones. It must be inside your home folder on a Mac,
     # because Colima only shares the home folder with containers.
     work_dir: Path = Path.home() / ".cache" / "ci-xray"

@@ -12,6 +12,7 @@ from redis import Redis
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from ci_xray import ratelimit
 from ci_xray.config import settings
 from ci_xray.db import FixStatus, FixSuggestion, Repository, Scan, ScanStatus, get_session
 from ci_xray.fetch import parse_repo
@@ -110,12 +111,14 @@ def _scan_out(s: Scan) -> dict[str, object]:
 
 
 @app.post("/api/v1/scans", status_code=202, response_model=ScanCreated)
-def create_scan(body: ScanRequest, response: Response) -> ScanCreated:
-    """Queue a scan. A repeat request for the same commit returns the existing scan (200)."""
+def create_scan(body: ScanRequest, request: Request, response: Response) -> ScanCreated:
+    """Queue a scan. A repeat request for the same commit returns the existing scan (200).
+    Limited per visitor per hour (429 with Retry-After)."""
     try:
         owner, name = parse_repo(body.repo)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    _limit(ratelimit.scans, request)
     try:
         scan_id, queued = request_scan(owner, name, force=body.force)
     except subprocess.CalledProcessError as e:
@@ -200,6 +203,13 @@ class FixOut(BaseModel):
     finished_at: datetime | None
 
 
+def _limit(check: Callable[[Request], None], request: Request) -> None:
+    try:
+        check(request)
+    except ratelimit.Limited as e:
+        raise HTTPException(429, e.message, headers={"Retry-After": str(e.retry_after)}) from e
+
+
 def _load_fix(session: Session, fix_id: uuid.UUID) -> FixSuggestion:
     found = session.get(FixSuggestion, fix_id)
     if found is None:
@@ -208,9 +218,10 @@ def _load_fix(session: Session, fix_id: uuid.UUID) -> FixSuggestion:
 
 
 @app.post("/api/v1/findings/{finding_id}/fix", status_code=202, response_model=FixCreated)
-def create_fix(finding_id: int, response: Response) -> FixCreated:
+def create_fix(finding_id: int, request: Request, response: Response) -> FixCreated:
     """Ask for a fix. Fixes run as background jobs: poll GET /api/v1/fixes/{fix_id}.
     Only some kinds of problem get one; the rest need a person to decide (422)."""
+    _limit(ratelimit.fixes, request)
     try:
         fix_id, created = request_fix(finding_id)
     except LookupError as e:
