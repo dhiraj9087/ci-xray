@@ -1,5 +1,5 @@
 # The API image. (Scanners have their own image: sandbox/Dockerfile.)
-FROM python:3.12-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 # uv installs the exact dependency versions from uv.lock.
 COPY --from=ghcr.io/astral-sh/uv@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /bin/uv
