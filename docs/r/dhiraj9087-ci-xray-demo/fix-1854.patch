@@ -1,0 +1,10 @@
+--- a/.github/workflows/issue-body-injection.yml
++++ b/.github/workflows/issue-body-injection.yml
+@@ -9,4 +9,6 @@
+     if: github.repository == 'never/run'  # inert demo
+     runs-on: ubuntu-latest
+     steps:
+-      - run: echo "${{ github.event.issue.body }}" > body.txt
++      - run: echo "${ISSUE_BODY}" > body.txt
++        env:
++          ISSUE_BODY: ${{ github.event.issue.body }}

@@ -1,0 +1,13 @@
+--- a/.github/workflows/two-inputs.yml
++++ b/.github/workflows/two-inputs.yml
+@@ -10,5 +10,8 @@
+     runs-on: ubuntu-latest
+     steps:
+       - run: |
+-          echo "Title: ${{ github.event.issue.title }}"
+-          echo "Body: ${{ github.event.issue.body }}"
++          echo "Title: ${ISSUE_TITLE}"
++          echo "Body: ${ISSUE_BODY}"
++        env:
++          ISSUE_TITLE: ${{ github.event.issue.title }}
++          ISSUE_BODY: ${{ github.event.issue.body }}

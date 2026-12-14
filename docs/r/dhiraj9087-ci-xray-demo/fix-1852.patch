@@ -1,0 +1,13 @@
+--- a/.github/workflows/comment-command.yml
++++ b/.github/workflows/comment-command.yml
+@@ -13,7 +13,9 @@
+         run: echo "Request received"
+       - name: Parse the command
+         run: |
+-          COMMENT="${{ github.event.comment.body }}"
++          COMMENT="${COMMENT_BODY}"
+           echo "Command: ${COMMENT%% *}"
++        env:
++          COMMENT_BODY: ${{ github.event.comment.body }}
+       - name: Done
+         run: echo "Finished"

@@ -3,6 +3,9 @@
      {% if state in ("queued", "running") %}hx-get="/x/{{ fix.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   {% if state in ("queued", "running") %}
     <p class="pending"><span class="dot"></span>Working on a fix… a rule takes seconds, the AI model up to a few minutes.</p>
+  {% elif state == "verified" and same_as %}
+    <p class="fix-head"><strong>Verified fix</strong> · the same change as the fix for
+      {{ same_as }} above, which clears both.</p>
   {% elif state == "verified" %}
     <p class="fix-head"><strong>Verified fix</strong>
       {% if fix.source == "rule" %}· written by a built-in rule{% else %}· suggested by AI ({{ fix.model }}){% endif %}
@@ -13,7 +16,7 @@
     {% if fix.finding.category == "excessive-permissions" %}<p class="meta">Every write
       permission the workflow had is still given to some job, but only you know which job
       really needs it: check before applying.</p>{% endif %}
-    <p class="meta">Review it before applying. <a href="/api/v1/fixes/{{ fix.id }}.patch">Download the patch</a>
+    <p class="meta">Review it before applying. <a href="{% if static %}fix-{{ fix.finding_id }}.patch{% else %}/api/v1/fixes/{{ fix.id }}.patch{% endif %}">Download the patch</a>
       and run <code>git apply</code> on it.</p>
   {% elif state == "rejected" %}
     <p class="fix-head"><strong>No safe fix found.</strong> Every suggestion is re-scanned, and this one didn't pass:</p>

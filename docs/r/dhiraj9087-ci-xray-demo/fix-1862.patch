@@ -1,0 +1,10 @@
+--- a/.github/workflows/title-injection.yml
++++ b/.github/workflows/title-injection.yml
+@@ -9,4 +9,6 @@
+     if: github.repository == 'never/run'  # inert demo
+     runs-on: ubuntu-latest
+     steps:
+-      - run: echo "Thanks for ${{ github.event.pull_request.title }}"
++      - run: echo "Thanks for ${PULL_REQUEST_TITLE}"
++        env:
++          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}

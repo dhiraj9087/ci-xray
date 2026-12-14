@@ -1,0 +1,13 @@
+--- a/.github/workflows/github-script.yml
++++ b/.github/workflows/github-script.yml
+@@ -11,7 +11,9 @@
+       - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+         with:
+           script: |
+-            const title = "${{ github.event.pull_request.title }}";
++            const title = process.env.PULL_REQUEST_TITLE;
+             if (title.startsWith("WIP")) {
+               core.setFailed("Work in progress");
+             }
++        env:
++          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}

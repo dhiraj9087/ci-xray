@@ -1,0 +1,11 @@
+--- a/.github/workflows/branch-name-script.yml
++++ b/.github/workflows/branch-name-script.yml
+@@ -15,5 +15,7 @@
+         run: |
+           echo "Building preview"
+           mkdir -p dist
+-          echo "branch: ${{ github.head_ref }}" > dist/info.txt
++          echo "branch: ${GITHUB_HEAD_REF}" > dist/info.txt
+           ls -la dist
++        env:
++          GITHUB_HEAD_REF: ${{ github.head_ref }}

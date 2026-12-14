@@ -14,6 +14,7 @@ from rq import SimpleWorker, Worker
 from sqlalchemy import create_engine, text
 
 from ci_xray import bench as bench_mod
+from ci_xray import export as export_mod
 from ci_xray.config import settings
 from ci_xray.db import FindingRow, FixStatus, FixSuggestion, Scan, SessionLocal
 from ci_xray.fetch import parse_repo, read_repo_file, sparse_clone
@@ -203,6 +204,53 @@ def _scan_problems(scan_id: uuid.UUID, limit: int) -> list[bench_mod.Problem]:
                                               read_repo_file(root, path), category, line,
                                               messages))
     return problems
+
+
+@app.command()
+def export(
+    scan_ids: Annotated[list[uuid.UUID], typer.Argument(help="Finished scans to publish.")],
+    out: Annotated[Path, typer.Option(help="Folder for the site (e.g. docs/).")] = Path("site"),
+    base: Annotated[str, typer.Option(help="Where the site will live, for link previews.")]
+    = "https://dhiraj9087.github.io/ci-xray",
+    fix: Annotated[bool, typer.Option(help="First make a fix for every fixable finding.")]
+    = False,
+) -> None:
+    """Save reports as static pages for GitHub Pages: no server needed to view them."""
+    base = base.rstrip("/")
+    reports = []
+    for scan_id in scan_ids:
+        if fix:
+            _fix_all(scan_id)
+        with SessionLocal() as s:
+            found = s.get(Scan, scan_id)
+            if found is None:
+                raise _fail(f"no scan {scan_id}", LookupError())
+            try:
+                done = export_mod.export_scan(s, found, out, base)
+            except ValueError as e:
+                raise _fail(str(e), e) from e
+            reports.append(done)
+            typer.echo(f"{done.repo}: {done.grade} {done.score}/100, {done.fixes} verified "
+                       f"fix(es) -> {out}/r/{done.slug}/")
+    export_mod.write_site(out, base, reports)
+    typer.echo(f"site written to {out}/ ({len(reports)} report(s))")
+
+
+def _fix_all(scan_id: uuid.UUID) -> None:
+    """Make (or reuse) a fix for each fixable finding of a scan, one at a time."""
+    with SessionLocal() as s:
+        found = s.get(Scan, scan_id)
+        ids = [f.id for f in found.findings if f.category in FIXABLE] if found else []
+    for n, finding_id in enumerate(ids, 1):
+        fix_id, _ = request_fix(finding_id, enqueue=False)
+        with SessionLocal() as s:
+            row = s.get(FixSuggestion, fix_id)
+            pending = row is not None and row.status is FixStatus.queued
+        if pending:
+            run_fix(fix_id)
+        with SessionLocal() as s:
+            row = s.get(FixSuggestion, fix_id)
+            typer.echo(f"  fix {n}/{len(ids)}: {row.status.value if row else '?'}")
 
 
 @app.command()

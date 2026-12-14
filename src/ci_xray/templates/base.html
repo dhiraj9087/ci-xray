@@ -3,19 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  {% if not static %}<meta name="robots" content="noindex, nofollow">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>{% endif %}
   <title>{% block title %}CI X-ray{% endblock %}</title>
   {% block meta %}{% endblock %}
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/style.css?v={{ asset_v }}">
-  <script src="/static/htmx-2.0.11.min.js" defer></script>
+  {% set root = root if root is defined else "/" %}
+  <link rel="icon" href="{{ root }}static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ root }}static/style.css?v={{ asset_v }}">
+  {% if not static %}<script src="/static/htmx-2.0.11.min.js" defer></script>{% endif %}
 </head>
 <body>
-  <header class="top"><a href="/" class="brand">CI X-ray</a>
+  <header class="top"><a href="{{ root or './' }}" class="brand">CI X-ray</a>
     <span class="tag">one grade for your GitHub Actions security</span></header>
   <main>{% block main %}{% endblock %}</main>
-  <footer>Reports are unlisted and kept out of search engines.
+  <footer>{% if static %}Saved as static pages. CI X-ray is built by
+    <a href="https://github.com/dhiraj9087/ci-xray">dhiraj9087</a>.{% else %}Reports are
+    unlisted and kept out of search engines.{% endif %}
     Scanners: zizmor, poutine, actionlint, gitleaks.</footer>
 </body>
 </html>

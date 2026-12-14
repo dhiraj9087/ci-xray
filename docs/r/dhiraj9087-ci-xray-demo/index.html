@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  
+  <title>dhiraj9087/ci-xray-demo · CI X-ray</title>
+  
+  <meta property="og:title" content="dhiraj9087/ci-xray-demo: CI/CD security grade F">
+  <meta property="og:description" content="0/100 from four open-source scanners, with a plain-English fix for every problem.">
+  <meta property="og:image" content="https://dhiraj9087.github.io/ci-xray/r/dhiraj9087-ci-xray-demo/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="627">
+  <meta name="twitter:card" content="summary_large_image">
+
+  
+  <link rel="icon" href="../../static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../static/style.css?v=f93b25c0de">
+  
+</head>
+<body>
+  <header class="top"><a href="../../" class="brand">CI X-ray</a>
+    <span class="tag">one grade for your GitHub Actions security</span></header>
+  <main>
+<section class="summary">
+  <div>
+    <h1><a href="https://github.com/dhiraj9087/ci-xray-demo" rel="nofollow noopener noreferrer">dhiraj9087/ci-xray-demo</a></h1>
+    <p class="meta">commit 9c61145 · ruleset 2026.11.1</p>
+  </div>
+  
+  <div class="grade grade-F" aria-label="Grade F">
+    <span class="letter">F</span><span class="score">0/100</span>
+  </div>
+  
+</section>
+
+
+  <ul class="counts">
+    
+      <li class="sev-critical"><strong>0</strong> critical</li>
+    
+      <li class="sev-high"><strong>19</strong> high</li>
+    
+      <li class="sev-medium"><strong>0</strong> medium</li>
+    
+      <li class="sev-low"><strong>0</strong> low</li>
+    
+  </ul>
+  
+
+  <details class="group share">
+    <summary>Share this grade</summary>
+    <p><a href="card.png" download="dhiraj9087-ci-xray-demo-ci-xray.png">
+      <img src="card.png" alt="Scorecard: dhiraj9087/ci-xray-demo, grade F" width="600" height="314"></a></p>
+    <p>Add the badge to your README:</p>
+    <pre><code>[![CI X-ray](https://dhiraj9087.github.io/ci-xray/r/dhiraj9087-ci-xray-demo/badge.svg)](https://dhiraj9087.github.io/ci-xray/r/dhiraj9087-ci-xray-demo/)</code></pre>
+  </details>
+
+  
+  <section class="group">
+    <h2><span class="badge sev-high">high</span> Untrusted input runs as code
+      <span class="n">8</span></h2>
+    <p><strong>Why it matters:</strong> Text an outsider controls, like a pull request title, an issue body or a branch name, is pasted straight into a shell script. A crafted title can run commands with your workflow&#39;s token.</p>
+    <p><strong>How to fix:</strong> Pass the value through an environment variable (env: TITLE: ${{ ... }}) and use &#34;$TITLE&#34; in the script instead of ${{ ... }}.
+      <a href="https://docs.zizmor.sh/audits/#template-injection" rel="noopener noreferrer">Read more</a></p>
+    
+    <table>
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/branch-name-script.yml#L15"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/branch-name-script.yml:15</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1847">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/branch-name-script.yml</span>
+<span class="file">+++ b/.github/workflows/branch-name-script.yml</span>
+<span class="hunk">@@ -15,5 +15,7 @@</span>
+<span class="">         run: |</span>
+<span class="">           echo &#34;Building preview&#34;</span>
+<span class="">           mkdir -p dist</span>
+<span class="del">-          echo &#34;branch: ${{ github.head_ref }}&#34; &gt; dist/info.txt</span>
+<span class="add">+          echo &#34;branch: ${GITHUB_HEAD_REF}&#34; &gt; dist/info.txt</span>
+<span class="">           ls -la dist</span>
+<span class="add">+        env:</span>
+<span class="add">+          GITHUB_HEAD_REF: ${{ github.head_ref }}</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1847.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/branch-name-script.yml#L18"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/branch-name-script.yml:18</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1848">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong> · the same change as the fix for
+      line 15 above, which clears both.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/comment-command.yml#L16"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/comment-command.yml:16</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1852">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/comment-command.yml</span>
+<span class="file">+++ b/.github/workflows/comment-command.yml</span>
+<span class="hunk">@@ -13,7 +13,9 @@</span>
+<span class="">         run: echo &#34;Request received&#34;</span>
+<span class="">       - name: Parse the command</span>
+<span class="">         run: |</span>
+<span class="del">-          COMMENT=&#34;${{ github.event.comment.body }}&#34;</span>
+<span class="add">+          COMMENT=&#34;${COMMENT_BODY}&#34;</span>
+<span class="">           echo &#34;Command: ${COMMENT%% *}&#34;</span>
+<span class="add">+        env:</span>
+<span class="add">+          COMMENT_BODY: ${{ github.event.comment.body }}</span>
+<span class="">       - name: Done</span>
+<span class="">         run: echo &#34;Finished&#34;</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1852.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/github-script.yml#L14"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/github-script.yml:14</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1853">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/github-script.yml</span>
+<span class="file">+++ b/.github/workflows/github-script.yml</span>
+<span class="hunk">@@ -11,7 +11,9 @@</span>
+<span class="">       - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1</span>
+<span class="">         with:</span>
+<span class="">           script: |</span>
+<span class="del">-            const title = &#34;${{ github.event.pull_request.title }}&#34;;</span>
+<span class="add">+            const title = process.env.PULL_REQUEST_TITLE;</span>
+<span class="">             if (title.startsWith(&#34;WIP&#34;)) {</span>
+<span class="">               core.setFailed(&#34;Work in progress&#34;);</span>
+<span class="">             }</span>
+<span class="add">+        env:</span>
+<span class="add">+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1853.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/issue-body-injection.yml#L12"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/issue-body-injection.yml:12</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1854">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/issue-body-injection.yml</span>
+<span class="file">+++ b/.github/workflows/issue-body-injection.yml</span>
+<span class="hunk">@@ -9,4 +9,6 @@</span>
+<span class="">     if: github.repository == &#39;never/run&#39;  # inert demo</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+<span class="del">-      - run: echo &#34;${{ github.event.issue.body }}&#34; &gt; body.txt</span>
+<span class="add">+      - run: echo &#34;${ISSUE_BODY}&#34; &gt; body.txt</span>
+<span class="add">+        env:</span>
+<span class="add">+          ISSUE_BODY: ${{ github.event.issue.body }}</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1854.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/title-injection.yml#L12"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/title-injection.yml:12</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1862">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/title-injection.yml</span>
+<span class="file">+++ b/.github/workflows/title-injection.yml</span>
+<span class="hunk">@@ -9,4 +9,6 @@</span>
+<span class="">     if: github.repository == &#39;never/run&#39;  # inert demo</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+<span class="del">-      - run: echo &#34;Thanks for ${{ github.event.pull_request.title }}&#34;</span>
+<span class="add">+      - run: echo &#34;Thanks for ${PULL_REQUEST_TITLE}&#34;</span>
+<span class="add">+        env:</span>
+<span class="add">+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1862.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/two-inputs.yml#L13"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/two-inputs.yml:13</code></a></td>
+    <td class="by"><span class="chip">actionlint</span><span class="chip">poutine</span><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1863">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved each ${{ }} expression out of the script into an env: variable on the same step, so the shell treats it as plain text.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/two-inputs.yml</span>
+<span class="file">+++ b/.github/workflows/two-inputs.yml</span>
+<span class="hunk">@@ -10,5 +10,8 @@</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+<span class="">       - run: |</span>
+<span class="del">-          echo &#34;Title: ${{ github.event.issue.title }}&#34;</span>
+<span class="del">-          echo &#34;Body: ${{ github.event.issue.body }}&#34;</span>
+<span class="add">+          echo &#34;Title: ${ISSUE_TITLE}&#34;</span>
+<span class="add">+          echo &#34;Body: ${ISSUE_BODY}&#34;</span>
+<span class="add">+        env:</span>
+<span class="add">+          ISSUE_TITLE: ${{ github.event.issue.title }}</span>
+<span class="add">+          ISSUE_BODY: ${{ github.event.issue.body }}</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1863.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/two-inputs.yml#L14"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/two-inputs.yml:14</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1864">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong> · the same change as the fix for
+      line 13 above, which clears both.</p>
+  
+</div></td></tr>
+  
+  
+</table>
+    
+    
+  </section>
+  
+  <section class="group">
+    <h2><span class="badge sev-high">high</span> Token has more permissions than it needs
+      <span class="n">4</span></h2>
+    <p><strong>Why it matters:</strong> The workflow&#39;s GITHUB_TOKEN can push code, create releases or change settings. If any step is compromised, so is everything the token can touch.</p>
+    <p><strong>How to fix:</strong> Add permissions: contents: read at the top of the workflow and grant more only to the job that needs it.
+      <a href="https://docs.zizmor.sh/audits/#excessive-permissions" rel="noopener noreferrer">Read more</a></p>
+    
+    <table>
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/lock-threads.yml#L6"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/lock-threads.yml:6</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1855">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved the workflow-wide write permissions onto the jobs that use them. Each job keeps exactly the access it had, but new jobs no longer get write access by default. Remove any a job doesn&#39;t need.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/lock-threads.yml</span>
+<span class="file">+++ b/.github/workflows/lock-threads.yml</span>
+<span class="hunk">@@ -2,11 +2,12 @@</span>
+<span class=""> on:</span>
+<span class="">   schedule:</span>
+<span class="">     - cron: &#39;30 2 * * *&#39;</span>
+<span class="del">-permissions:</span>
+<span class="del">-  issues: write</span>
+<span class="del">-  pull-requests: write</span>
+<span class="add">+permissions: {}</span>
+<span class=""> jobs:</span>
+<span class="">   lock:</span>
+<span class="add">+    permissions:</span>
+<span class="add">+      issues: write</span>
+<span class="add">+      pull-requests: write</span>
+<span class="">     if: github.repository == &#39;never/run&#39;  # inert demo</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+</code></pre></div>
+    <p class="meta">Every write
+      permission the workflow had is still given to some job, but only you know which job
+      really needs it: check before applying.</p>
+    <p class="meta">Review it before applying. <a href="fix-1855.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/lock-threads.yml#L7"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/lock-threads.yml:7</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1856">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong> · the same change as the fix for
+      line 6 above, which clears both.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/release-two-jobs.yml#L6"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/release-two-jobs.yml:6</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1859">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Moved the workflow-wide write permissions onto the jobs that use them. Each job keeps exactly the access it had, but new jobs no longer get write access by default. Remove any a job doesn&#39;t need.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/release-two-jobs.yml</span>
+<span class="file">+++ b/.github/workflows/release-two-jobs.yml</span>
+<span class="hunk">@@ -2,15 +2,18 @@</span>
+<span class=""> on:</span>
+<span class="">   push:</span>
+<span class="">     tags: [&#34;v*&#34;]</span>
+<span class="del">-permissions:</span>
+<span class="del">-  contents: write</span>
+<span class="add">+permissions: {}</span>
+<span class=""> jobs:</span>
+<span class="">   test:</span>
+<span class="add">+    permissions:</span>
+<span class="add">+      contents: write</span>
+<span class="">     if: github.repository == &#39;never/run&#39;  # inert demo</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+<span class="">       - run: echo &#34;running tests&#34;</span>
+<span class="">   publish:</span>
+<span class="add">+    permissions:</span>
+<span class="add">+      contents: write</span>
+<span class="">     if: github.repository == &#39;never/run&#39;  # inert demo</span>
+<span class="">     needs: test</span>
+<span class="">     runs-on: ubuntu-latest</span>
+</code></pre></div>
+    <p class="meta">Every write
+      permission the workflow had is still given to some job, but only you know which job
+      really needs it: check before applying.</p>
+    <p class="meta">Review it before applying. <a href="fix-1859.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/write-all.yml#L5"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/write-all.yml:5</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1865">
+<div class="fix fix-rejected"
+     >
+  
+    <p class="fix-head"><strong>No safe fix found.</strong> Every suggestion is re-scanned, and this one didn't pass:</p>
+    <ul class="meta"><li>The model&#39;s reply had no usable permissions plan in it.</li><li>Attempt 2 of 2.</li></ul>
+    <p class="meta">The "How to fix" advice above still applies.</p>
+  
+</div></td></tr>
+  
+  
+</table>
+    
+    
+  </section>
+  
+  <section class="group">
+    <h2><span class="badge sev-high">high</span> Credentials left where they can leak
+      <span class="n">3</span></h2>
+    <p><strong>Why it matters:</strong> actions/checkout saves the token in .git/config by default. Uploading the workspace as an artifact, or a later step, can then expose it.</p>
+    <p><strong>How to fix:</strong> Set persist-credentials: false on actions/checkout unless a later step really needs to push.
+      <a href="https://docs.zizmor.sh/audits/#artipacked" rel="noopener noreferrer">Read more</a></p>
+    
+    <table>
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/checkout-with-options.yml#L12"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/checkout-with-options.yml:12</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1849">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Set persist-credentials: false on actions/checkout, so the token isn&#39;t left in .git/config.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/checkout-with-options.yml</span>
+<span class="file">+++ b/.github/workflows/checkout-with-options.yml</span>
+<span class="hunk">@@ -13,6 +13,7 @@</span>
+<span class="">         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2</span>
+<span class="">         with:</span>
+<span class="">           fetch-depth: 0</span>
+<span class="add">+          persist-credentials: false</span>
+<span class="">       - name: Build docs</span>
+<span class="">         run: make docs</span>
+<span class="">       - uses: actions/upload-artifact@v4</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1849.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/persist-creds.yml#L12"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/persist-creds.yml:12</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1857">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Set persist-credentials: false on actions/checkout, so the token isn&#39;t left in .git/config.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/persist-creds.yml</span>
+<span class="file">+++ b/.github/workflows/persist-creds.yml</span>
+<span class="hunk">@@ -10,6 +10,8 @@</span>
+<span class="">     runs-on: ubuntu-latest</span>
+<span class="">     steps:</span>
+<span class="">       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2</span>
+<span class="add">+        with:</span>
+<span class="add">+          persist-credentials: false</span>
+<span class="">       - uses: actions/upload-artifact@v4</span>
+<span class="">         with:</span>
+<span class="">           name: workspace</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1857.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/second-checkout.yml#L23"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/second-checkout.yml:23</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  <tr class="fixrow"><td colspan="4" id="fix-1860">
+<div class="fix fix-verified"
+     >
+  
+    <p class="fix-head"><strong>Verified fix</strong>
+      · written by a built-in rule
+      · re-scanned: the problem is gone and nothing new appeared.</p>
+    <p>Set persist-credentials: false on actions/checkout, so the token isn&#39;t left in .git/config.</p>
+    <div class="diffbox"><pre class="diff"><code><span class="file">--- a/.github/workflows/second-checkout.yml</span>
+<span class="file">+++ b/.github/workflows/second-checkout.yml</span>
+<span class="hunk">@@ -21,6 +21,8 @@</span>
+<span class="">         python: [&#34;3.11&#34;, &#34;3.12&#34;]</span>
+<span class="">     steps:</span>
+<span class="">       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2</span>
+<span class="add">+        with:</span>
+<span class="add">+          persist-credentials: false</span>
+<span class="">       - run: echo &#34;testing&#34;</span>
+<span class="">       - uses: actions/upload-artifact@v4</span>
+<span class="">         with:</span>
+</code></pre></div>
+    
+    <p class="meta">Review it before applying. <a href="fix-1860.patch">Download the patch</a>
+      and run <code>git apply</code> on it.</p>
+  
+</div></td></tr>
+  
+  
+</table>
+    
+    
+  </section>
+  
+  <section class="group">
+    <h2><span class="badge sev-high">high</span> Action not pinned to a fixed version
+      <span class="n">3</span></h2>
+    <p><strong>Why it matters:</strong> Tags like @v4 and branches like @main can be moved to new code at any time. That is how the tj-actions/changed-files compromise reached thousands of repos in 2025.</p>
+    <p><strong>How to fix:</strong> Pin the full commit SHA and keep the version as a comment (uses: actions/checkout@&lt;sha&gt; # v4.2.2). Let Dependabot update it.
+      <a href="https://docs.zizmor.sh/audits/#unpinned-uses" rel="noopener noreferrer">Read more</a></p>
+    
+    <table>
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/checkout-with-options.yml#L18"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/checkout-with-options.yml:18</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/persist-creds.yml#L13"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/persist-creds.yml:13</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/second-checkout.yml#L25"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/second-checkout.yml:25</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  
+</table>
+    
+    
+  </section>
+  
+  <section class="group">
+    <h2><span class="badge sev-high">high</span> Risky workflow trigger
+      <span class="n">1</span></h2>
+    <p><strong>Why it matters:</strong> Triggers like pull_request_target and workflow_run run with your secrets and a write token, even when the change comes from a stranger&#39;s fork.</p>
+    <p><strong>How to fix:</strong> Use pull_request where you can. If you need pull_request_target, never check out or run the pull request&#39;s code in it.
+      <a href="https://docs.zizmor.sh/audits/#dangerous-triggers" rel="noopener noreferrer">Read more</a></p>
+    
+    <table>
+  
+  <tr>
+    <td><span class="badge sev-high">high</span></td>
+    <td><a href="https://github.com/dhiraj9087/ci-xray-demo/blob/9c61145f5990a91651d90ade0037e188bd51c8b8/.github/workflows/comment-command.yml#L3"
+           rel="nofollow noopener noreferrer"><code>.github/workflows/comment-command.yml:3</code></a></td>
+    <td class="by"><span class="chip">zizmor</span></td>
+    <td class="act"></td>
+  </tr>
+  
+  
+</table>
+    
+    
+  </section>
+  
+
+  
+
+</main>
+  <footer>Saved as static pages. CI X-ray is built by
+    <a href="https://github.com/dhiraj9087/ci-xray">dhiraj9087</a>.
+    Scanners: zizmor, poutine, actionlint, gitleaks.</footer>
+</body>
+</html>

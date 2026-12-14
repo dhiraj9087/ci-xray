@@ -1,0 +1,23 @@
+--- a/.github/workflows/release-two-jobs.yml
++++ b/.github/workflows/release-two-jobs.yml
+@@ -2,15 +2,18 @@
+ on:
+   push:
+     tags: ["v*"]
+-permissions:
+-  contents: write
++permissions: {}
+ jobs:
+   test:
++    permissions:
++      contents: write
+     if: github.repository == 'never/run'  # inert demo
+     runs-on: ubuntu-latest
+     steps:
+       - run: echo "running tests"
+   publish:
++    permissions:
++      contents: write
+     if: github.repository == 'never/run'  # inert demo
+     needs: test
+     runs-on: ubuntu-latest

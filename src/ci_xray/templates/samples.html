@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}CI X-ray · sample reports{% endblock %}
+{% block meta %}
+  <meta property="og:title" content="CI X-ray: one security grade for your GitHub Actions">
+  <meta property="og:description" content="Four open-source scanners, one plain-English report, and fixes that are verified by re-scanning.">
+  {% if reports %}<meta property="og:image" content="{{ base }}/r/{{ reports[0].slug }}/card.png">{% endif %}
+{% endblock %}
+{% block main %}
+<section class="intro">
+  <h1>Sample reports</h1>
+  <p>CI X-ray runs four open-source scanners (zizmor, poutine, actionlint and gitleaks) on a
+    repository's GitHub Actions workflows, in a locked-down sandbox. It merges what they find
+    into one grade and explains every problem in plain English. For the most common problems
+    it also suggests a fix, and only shows it once re-scanning the patched file proves it works.</p>
+  <p>These reports are saved copies. The live app runs from the author's own machine, so it
+    isn't always online.</p>
+</section>
+<ul class="samples">
+  {% for r in reports %}
+  <li><a href="r/{{ r.slug }}/"><span class="grade grade-{{ r.grade }}"><span class="letter">{{ r.grade }}</span></span>
+    <span><strong>{{ r.repo }}</strong><br><span class="meta">{{ r.score }}/100 · {{ r.findings }} {{ "finding" if r.findings == 1 else "findings" }}{% if r.fixes %} · {{ r.fixes }} verified {{ "fix" if r.fixes == 1 else "fixes" }}{% endif %}</span>
+    {% if r.note %}<br><span class="meta">{{ r.note }}</span>{% endif %}</span></a></li>
+  {% endfor %}
+</ul>
+<p class="meta">Source code: <a href="https://github.com/dhiraj9087/ci-xray">github.com/dhiraj9087/ci-xray</a></p>
+{% endblock %}
